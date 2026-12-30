@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Megaminx photo solver</title>
+<meta name="claude:search" content="A Megaminx solver. Add photos of a scrambled 12-sided puzzle, check the colours it read, then follow a turn-by-turn solution on a 3D model you can spin. Black puzzle on a bright yellow stage with a white panel of controls. Also known as a dodecahedron Rubik's Cube solver or 12-sided cube solver.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap">
+<style>
+:root{--stage:#ffc922;--stage2:#f0b400;--ink:#17161a;--soft:#5d5a63;--paper:#fff;--line:#dedbe3;--field:#f4f2f6;--go:#3a1fb8;--bad:#b3140f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;color-scheme:light;background:var(--paper);color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif;overflow:hidden}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(22px,2.6vw,32px);line-height:1.05;font-weight:800}h2{font-size:24px;line-height:1.15;font-weight:800}h3{font-size:16px;font-weight:700}
+button{font:inherit;font-weight:500;min-height:44px;padding:8px 16px;border:0;border-radius:10px;background:var(--field);color:var(--ink);cursor:pointer}
+button:hover{background:#e8e4ee}button.go{background:var(--go);color:#fff}button.go:hover{background:#2c1693}button:disabled{opacity:.42;cursor:default}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}[hidden]{display:none!important}
+.soft{color:var(--soft)}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{height:100%;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(330px,1fr)}
+#stage{position:relative;background:var(--stage);overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#stage h1{position:absolute;left:24px;top:22px;pointer-events:none}
+#hint{position:absolute;left:24px;right:24px;bottom:20px;font-weight:500;pointer-events:none;text-wrap:balance}
+#hint.on{background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;right:auto;max-width:calc(100% - 48px)}
+#panel{display:flex;flex-direction:column;height:100%;overflow:hidden}
+#tabs{display:flex;border-bottom:1px solid var(--line);flex:none}
+#tabs button{flex:1;background:none;border-radius:0;padding:14px 6px 11px;border-bottom:3px solid transparent;color:var(--soft)}
+#tabs button[aria-current=step]{color:var(--ink);border-color:var(--ink);font-weight:700}
+section{flex:1;overflow-y:auto;padding:22px clamp(16px,2.4vw,32px) 28px;display:flex;flex-direction:column;gap:16px}
+@media(max-width:680px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:42% minmax(0,1fr)}#stage h1{left:16px;top:12px;font-size:19px}#hint{left:16px;right:16px;bottom:10px;font-size:14px;line-height:1.35}section{padding-top:16px;gap:13px}h2{font-size:21px}}
+</style>
+<main>
+<div id="stage"><canvas id="cv" aria-label="3D model of the puzzle"></canvas><h1>Megaminx photo solver</h1><div id="hint" role="status"></div></div>
+<div id="panel">
+<nav id="tabs"><button id="t1">Photos</button><button id="t2">Colours</button><button id="t3">Solve</button></nav>
+
+<style>
+#drop{display:grid;place-items:center;gap:4px;text-align:center;border-radius:14px;background:var(--go);color:#fff;padding:22px 16px;cursor:pointer;font-weight:700;font-size:18px}
+#drop span{font-weight:400;font-size:15px}#drop:hover,#drop.over{background:#2c1693}#file{position:absolute;opacity:0;width:1px;height:1px}#file:focus-visible+#drop{outline:3px solid var(--ink);outline-offset:2px}
+#sides{display:flex;gap:4px}#sides i{flex:1;height:12px;border-radius:4px;background:var(--line)}#sides i.on{background:var(--ink)}
+#shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+.shot{position:relative;background:var(--field);border-radius:10px;overflow:hidden;font-size:14px;line-height:1.3}
+.shot>button:first-child{display:block;width:100%;padding:0;border-radius:0;background:none;text-align:left}
+.shot img{display:block;width:100%;height:92px;object-fit:cover}.shot span{display:block;padding:7px 9px 9px;font-weight:400}.shot.bad span{color:var(--bad);font-weight:500}
+.shot.sel{outline:3px solid var(--ink)}.shot .x{position:absolute;right:4px;top:4px;min-height:32px;width:32px;padding:0;border-radius:8px;background:var(--ink);color:#fff;font-size:18px;line-height:1}
+ol.tips{margin:0;padding-left:20px}ol.tips li{margin-bottom:4px}
+</style>
+<section id="s1">
+<h2>Photograph it from all round</h2>
+<ol class="tips"><li>Line the layers up so no side is half turned.</li><li>Take 5 or 6 photos in even light, puzzle filling most of the frame.</li><li>Roll it a little between shots, so each photo shares a couple of sides with another. Don’t twist any layers.</li></ol>
+<div><input type="file" id="file" accept="image/*" multiple><label id="drop" for="file">Add photos<span>Take one or pick several at once</span></label></div>
+<div><div id="sides" aria-hidden="true"></div><p id="seen" style="margin-top:7px"></p></div>
+<div id="shots"></div>
+<div class="row"><button class="go" id="read" disabled>Work out the colours</button><button id="hand">Enter colours by hand</button><button id="demo">Try an example</button></div>
+<p class="soft" style="font-size:14px">Photos stay on this device. Nothing is uploaded.</p>
+</section>
+
+<style>
+#net{width:100%;display:block;touch-action:manipulation}#net path,#net circle{cursor:pointer}
+#pal{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px}
+#pal button{display:flex;align-items:center;gap:8px;padding:6px 8px;font-size:14px;line-height:1.1;text-align:left}
+i.sw{flex:none;display:inline-block;width:24px;height:24px;border-radius:6px;box-shadow:inset 0 0 0 1px #0005}
+#verdict{padding:12px 14px;border-radius:10px;background:var(--field)}#verdict.bad{background:#fde7e4;color:#7c0f0a}#verdict.ok{background:#e3dcff}
+</style>
+<section id="s2" hidden>
+<h2>Check the colours</h2>
+<p id="verdict" role="status"></p>
+<div class="row"><button class="go" id="solve">Solve it</button><button id="nextq">Next to check</button><button id="undo">Undo</button></div>
+<p id="picked"></p>
+<div id="pal"></div>
+<svg id="net" viewBox="0 0 100 50" role="group" aria-label="All 12 sides laid flat"></svg>
+</section>
+
+<style>
+#now{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;align-items:center;background:var(--ink);color:#fff;border-radius:14px;padding:16px 18px}
+#now i{width:52px;height:52px;border-radius:12px;grid-row:1/3;box-shadow:inset 0 0 0 2px #fff6}#now b{font-size:22px;line-height:1.2;font-weight:700}#now span{color:#d5d1dc}
+#ctl{display:grid;grid-template-columns:1fr 1fr 1.6fr;gap:8px}#ctl button{min-height:54px}
+input[type=range]{width:100%;accent-color:var(--ink);height:28px;margin:0}
+.stg{border-top:1px solid var(--line);padding-top:12px}.stg p{color:var(--soft);font-size:15px;margin:2px 0 8px}
+.mv{display:flex;flex-wrap:wrap;gap:5px}.mv button{display:flex;align-items:center;gap:5px;min-height:36px;padding:3px 9px 3px 4px;font-size:15px;border-radius:8px}
+.mv i.sw{width:22px;height:22px}.mv .done{opacity:.45}.mv .cur{background:var(--ink);color:#fff;opacity:1}
+</style>
+<section id="s3" hidden>
+<h2 id="sum"></h2>
+<div id="now"><i></i><b></b><span></span></div>
+<div id="ctl"><button id="prev">Back</button><button id="play">Play</button><button id="next" class="go">Next turn</button></div>
+<input type="range" id="seek" min="0" value="0" aria-label="Position in the solution">
+<p class="soft" style="font-size:15px">One click is a fifth of a full turn. Clockwise means clockwise when you look straight at that side. The coloured centres never move, so they always tell you which side is which.</p>
+<div id="list" style="display:grid;gap:14px"></div>
+<div class="row"><button id="lost">My puzzle doesn't match</button></div>
+</section>
+</div>
+</main>
+<script>
+/* ---------- Geometry: a dodecahedron with inradius 1 ---------- */
+const PHI=(1+Math.sqrt(5))/2;
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const mul=(a,k)=>[a[0]*k,a[1]*k,a[2]*k];
+const unit=a=>mul(a,1/Math.hypot(...a));
+const lerp3=(a,b,t)=>add(mul(a,1-t),mul(b,t));
+function rotAbout(p,n,ang){const c=Math.cos(ang),s=Math.sin(ang),d=dot(p,n)*(1-c),x=cross(n,p);
+  return [p[0]*c+x[0]*s+n[0]*d,p[1]*c+x[1]*s+n[1]*d,p[2]*c+x[2]*s+n[2]*d]}
+
+const N=[];                                   // 12 face normals; face 0 up, face 11 down
+{ const raw=[];
+  for(const a of[1,-1])for(const b of[PHI,-PHI])raw.push([0,a,b],[a,b,0],[b,0,a]);
+  const n=raw.map(unit),u=n[0],ax=cross(u,[0,1,0]),L=Math.hypot(...ax),an=Math.acos(u[1]);
+  const m=n.map(v=>rotAbout(v,mul(ax,1/L),an));
+  m.sort((a,b)=>Math.round((b[1]-a[1])*1e4)||Math.atan2(a[0],a[2])-Math.atan2(b[0],b[2]));
+  N.push(...m) }
+const ADJ=N.map((n,i)=>N.map((m,j)=>j).filter(j=>j!==i&&dot(n,N[j])>.4));
+const OPP=N.map(n=>N.findIndex(m=>dot(n,m)<-.99));
+const FV=[],FE=[];                            // face vertices (counter-clockwise from outside), face across each edge
+const vr=(()=>{const a=0,b=ADJ[a][0],c=ADJ[a].find(j=>ADJ[b].includes(j));return 1/dot(add(add(N[a],N[b]),N[c]),N[a])})();
+N.forEach((n,f)=>{const e1=unit(add(N[ADJ[f][0]],mul(n,-dot(n,N[ADJ[f][0]])))),e2=cross(n,e1);
+  const nb=[...ADJ[f]].sort((a,b)=>Math.atan2(dot(N[a],e2),dot(N[a],e1))-Math.atan2(dot(N[b],e2),dot(N[b],e1)));
+  FE.push(nb);                                // edge k lies towards nb[k], between vertex k and k+1
+  FV.push(nb.map((g,k)=>mul(add(add(n,N[g]),N[nb[(k+4)%5]]),vr)))});
+const SIDE=Math.hypot(...add(FV[0][0],mul(FV[0][1],-1)));
+const CUT=.43*SIDE;                          // depth of the cuts, in from each side of a face
+const INR=SIDE/2/Math.tan(Math.PI/5);
+// point in face f given by distances from two sides that meet at vertex k
+function cornerPt(f,k,dPrev,dNext){           // dPrev: from edge k-1, dNext: from edge k
+  const v=FV[f][k],a=unit(add(FV[f][(k+4)%5],mul(v,-1))),b=unit(add(FV[f][(k+1)%5],mul(v,-1))),s=Math.sin(Math.PI*.6);
+  return add(v,add(mul(a,dNext/s),mul(b,dPrev/s)))}
+const POLY=[],CEN=[];                         // outline and middle of all 132 stickers
+{ const g=.035*SIDE,c=CUT;
+  for(let f=0;f<12;f++){
+    POLY.push([0,1,2,3,4].map(k=>cornerPt(f,k,c+g*.6,c+g*.6)));
+    for(let k=0;k<5;k++)POLY.push([cornerPt(f,k,g,g),cornerPt(f,k,c-g*.6,g),cornerPt(f,k,c-g*.6,c-g*.6),cornerPt(f,k,g,c-g*.6)]);
+    for(let k=0;k<5;k++){const j=(k+1)%5;
+      POLY.push([cornerPt(f,k,c+g*.6,g),cornerPt(f,j,g,c+g*.6),cornerPt(f,j,c-g*.6,c+g*.6),cornerPt(f,k,c+g*.6,c-g*.6)])}}
+  for(const p of POLY)CEN.push(mul(p.reduce(add),1/p.length)) }
+const NS=132,faceOf=s=>s/11|0;
+
+/* ---------- Pieces and moves ---------- */
+const find=p=>{let b=0,d=9;CEN.forEach((c,i)=>{const e=Math.hypot(c[0]-p[0],c[1]-p[1],c[2]-p[2]);if(e<d){d=e;b=i}});return b};
+const CORNERS=[],EDGES=[],PIECE=Array(NS).fill(null);     // each a list of sticker ids, clockwise from outside
+for(let f=0;f<12;f++)for(let k=0;k<5;k++){
+  const g=FE[f][k],h=FE[f][(k+4)%5];
+  if(f<g)EDGES.push([f*11+6+k,g*11+6+FE[g].indexOf(f)]);
+  if(f<g&&f<h){const at=(x,y,z)=>{for(let j=0;j<5;j++)if([FE[x][j],FE[x][(j+4)%5]].every(q=>q===y||q===z))return x*11+1+j};
+    CORNERS.push([at(f,g,h),at(h,f,g),at(g,f,h)])}}
+for(const p of[...CORNERS,...EDGES])for(const s of p)PIECE[s]=p;
+// MOVE[f*4+t-1][s] = where the sticker at s goes when face f turns t clicks clockwise
+const MOVE=[];
+for(let f=0;f<12;f++){const one=[];
+  for(let s=0;s<NS;s++)one.push(faceOf(s)===f||PIECE[s]&&PIECE[s].some(x=>faceOf(x)===f)?find(rotAbout(CEN[s],N[f],-2*Math.PI/5)):s);
+  let m=one;for(let t=1;t<5;t++){MOVE.push(Uint8Array.from(m));m=m.map(x=>one[x])}}
+const inv=m=>(m&~3)+3-(m&3);
+const amount=m=>[1,2,-2,-1][m&3];
+function applyMove(state,m){const o=state.slice();for(let s=0;s<NS;s++)o[MOVE[m][s]]=state[s];return o}
+const SOLVED=Array.from({length:NS},(_,i)=>i);
+const wordMap=w=>{const r=new Uint8Array(NS);for(let s=0;s<NS;s++){let x=s;for(const m of w)x=MOVE[m][x];r[s]=x}return r};
+function tidy(ms){const o=[];                  // merge neighbouring turns of one face
+  for(const m of ms){let i=o.length-1;
+    while(i>=0&&(o[i]>>2)!==(m>>2)&&!ADJ[o[i]>>2].includes(m>>2))i--;
+    if(i>=0&&(o[i]>>2)===(m>>2)){const t=((o[i]&3)+(m&3)+2)%5;if(t)o[i]=(m&~3)+t-1;else o.splice(i,1)}else o.push(m)}
+  return o}
+
+/* ---------- Finding the puzzle in a photo ----------
+   A pose is {q: quaternion, x, y: image centre of the puzzle, s: pixels per inradius, d: camera distance}. */
+const qmul=(a,b)=>[a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3],a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1],a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0]];
+const qrot=(q,p)=>{const[w,x,y,z]=q,tx=2*(y*p[2]-z*p[1]),ty=2*(z*p[0]-x*p[2]),tz=2*(x*p[1]-y*p[0]);
+  return[p[0]+w*tx+y*tz-z*ty,p[1]+w*ty+z*tx-x*tz,p[2]+w*tz+x*ty-y*tx]};
+const qax=(a,t)=>{const s=Math.sin(t/2);return[Math.cos(t/2),a[0]*s,a[1]*s,a[2]*s]};
+const qn=q=>{const l=Math.hypot(...q);return q.map(x=>x/l)};
+const project=(P,p)=>{const r=qrot(P.q,p),k=P.s*P.d/(P.d-r[2]);return[P.x+r[0]*k,P.y-r[1]*k]};
+const facing=(P,f)=>{const z=qrot(P.q,N[f])[2];return(z*P.d-1)/(P.d-1)};       // 1 head-on, <=0 hidden
+// the 60 rotations that map the dodecahedron to itself
+const GROUP=[];
+{ const mat=(a,b)=>[a,b,cross(a,b)],base=(f,g)=>{const e=unit(add(N[g],mul(N[f],-dot(N[f],N[g]))));return mat(N[f],e)};
+  const B=base(0,ADJ[0][0]);
+  for(let f=0;f<12;f++)for(const g of ADJ[f]){const C=base(f,g);
+    const img=p=>add(add(mul(C[0],dot(B[0],p)),mul(C[1],dot(B[1],p))),mul(C[2],dot(B[2],p)));
+    GROUP.push({img,faces:N.map(n=>{const m=img(n);return N.findIndex(k=>dot(k,m)>.99)}),stickers:CEN.map(c=>find(img(c)))})}
+  for(const g of GROUP){                      // as quaternions
+    const X=g.img([1,0,0]),Y=g.img([0,1,0]),Z=g.img([0,0,1]),t=X[0]+Y[1]+Z[2];
+    const c=[[1+t,Y[2]-Z[1],Z[0]-X[2],X[1]-Y[0]],[Y[2]-Z[1],1+X[0]-Y[1]-Z[2],X[1]+Y[0],Z[0]+X[2]],[Z[0]-X[2],X[1]+Y[0],1-X[0]+Y[1]-Z[2],Y[2]+Z[1]],[X[1]-Y[0],Z[0]+X[2],Y[2]+Z[1],1-X[0]-Y[1]+Z[2]]];
+    g.q=qn(c.sort((a,b)=>Math.hypot(...b)-Math.hypot(...a))[0])} }
+
+const scaled=(P,k)=>({...P,x:P.x*k,y:P.y*k,s:P.s*k});
+let ROTS=null;
+function rots(n){                             // evenly spread orientations, one per symmetry class
+  if(ROTS)return ROTS;ROTS=[];const m=n*60,a=Math.SQRT2,b=1.533751168755204288118041;
+  for(let i=0;i<m;i++){const s=i+.5,t=s/m,d=2*Math.PI*s,r=Math.sqrt(t),R=Math.sqrt(1-t),al=d/a,be=d/b;
+    const q=[r*Math.sin(al),r*Math.cos(al),R*Math.sin(be),R*Math.cos(be)],w=Math.abs(q[0]);
+    if(GROUP.every(g=>Math.abs(q[0]*g.q[0]-q[1]*g.q[1]-q[2]*g.q[2]-q[3]*g.q[3])<=w+1e-9))ROTS.push(q)}
+  return ROTS}
+// sticker-shaped patches: compact bright areas with dark plastic all round them
+function shrink(img,W){const k=img.w/W,H=Math.round(img.h/k),d=new Uint8ClampedArray(W*H*4),a=img.data;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){let r=0,g=0,b=0,n=0;
+    for(let v=y*k|0;v<Math.max((y*k|0)+1,((y+1)*k)|0)&&v<img.h;v++)for(let u=x*k|0;u<Math.max((x*k|0)+1,((x+1)*k)|0)&&u<img.w;u++){const i=(v*img.w+u)*4;r+=a[i];g+=a[i+1];b+=a[i+2];n++}
+    const o=(y*W+x)*4;d[o]=r/n;d[o+1]=g/n;d[o+2]=b/n;d[o+3]=255}
+  return{w:W,h:H,data:d,k}}
+function blobs(im){
+  const{w,h,data:d}=im,V=new Uint8Array(w*h),C=new Uint8Array(w*h),out=[],m=Math.min(w,h);
+  for(let i=0;i<w*h;i++){const a=d[i*4],b=d[i*4+1],c=d[i*4+2];V[i]=Math.max(a,b,c);C[i]=V[i]-Math.min(a,b,c)}
+  for(const[M,T]of[[V,48],[V,60],[V,72],[V,86],[V,102],[V,125],[V,150],[V,180],[C,40],[C,60],[C,85],[C,115]]){
+    const lab=new Uint8Array(w*h),st=new Int32Array(w*h);
+    for(let s=0;s<w*h;s++){if(lab[s]||M[s]<=T)continue;
+      let n=0,sp=0,X=0,Y=0,XX=0,YY=0,XY=0,edge=false,r=0,g=0,b=0;st[sp++]=s;lab[s]=1;
+      while(sp){const i=st[--sp],x=i%w,y=i/w|0;n++;X+=x;Y+=y;XX+=x*x;YY+=y*y;XY+=x*y;r+=d[i*4];g+=d[i*4+1];b+=d[i*4+2];
+        if(!x||!y||x===w-1||y===h-1){edge=true;continue}
+        for(const j of[i-1,i+1,i-w,i+w])if(!lab[j]&&M[j]>T){lab[j]=1;st[sp++]=j}}
+      if(edge||n<m*m*.00012||n>m*m*.035)continue;
+      X/=n;Y/=n;XX=XX/n-X*X;YY=YY/n-Y*Y;XY=XY/n-X*Y;
+      const full=n/(4*Math.PI*Math.sqrt(Math.max(1e-6,XX*YY-XY*XY)));   // 1 for a solid ellipse, about .95 for a sticker
+      if(full<.86)continue;
+      const long=Math.sqrt((XX+YY)/2+Math.sqrt(((XX-YY)/2)**2+XY*XY)),short=n/(4*Math.PI*long);
+      if(long/short>7)continue;
+      out.push({x:X,y:Y,n,full,c:[r/n,g/n,b/n],T})}}
+  // the same patch seen at several thresholds: keep the largest
+  out.sort((a,b)=>b.n-a.n);const keep=[];
+  for(const o of out)if(!keep.some(k=>Math.hypot(k.x-o.x,k.y-o.y)<Math.sqrt(k.n)*.45))keep.push(o);
+  return keep}
+// share of the puzzle that patches account for, and patches the puzzle accounts for
+function explain(P,B){
+  let hit=0,all=0,used=new Set(),pairs=[],inside=0;
+  for(let s=0;s<NS;s++){const v=facing(P,faceOf(s));if(v<.22)continue;const w=Math.min(1,v*1.6);all+=w;
+    const z=project(P,CEN[s]);let b=-1,e=.17*P.s;
+    for(let i=0;i<B.length;i++){const h=Math.hypot(B[i].x-z[0],B[i].y-z[1]);if(h<e){e=h;b=i}}
+    if(b>=0){hit+=w*(1-(e/(.17*P.s))**2);if(!used.has(b)){used.add(b);pairs.push({s,b,p:CEN[s],to:[B[b].x,B[b].y]})}}}
+  for(const o of B)if(Math.hypot(o.x-P.x,o.y-P.y)<P.s*1.05)inside++;
+  return{v:hit/all-.35*Math.max(0,inside-used.size)/Math.max(10,inside),pairs}}
+async function detect(img,tick=async()=>{}){
+  const im=shrink(img,Math.round(Math.min(1,520/Math.min(img.w,img.h))*img.w)),B=blobs(im),m=Math.min(im.w,im.h),R=rots(500);
+  let top=[];
+  if(B.length<12)return{v:0,B,P:null};
+  // guesses: every orientation, centred on clusters of patches
+  const D=new Float32Array(Math.ceil(im.w/3)*Math.ceil(im.h/3)),dw=Math.ceil(im.w/3),dh=Math.ceil(im.h/3);
+  for(let y=0;y<dh;y++)for(let x=0;x<dw;x++){let e=1e9;for(const o of B)e=Math.min(e,Math.hypot(o.x-x*3,o.y-y*3));D[y*dw+x]=e}
+  const steps=9;
+  for(let c=0,r=.46*m;c<steps;c++,r/=1.13){await tick(c/steps*.6);
+    const st=r*.13,tol=.2*r,loc=[],spots=[];
+    for(let y=st;y<im.h;y+=st)for(let x=st;x<im.w;x+=st){let n=0;for(const o of B)if(Math.hypot(o.x-x,o.y-y)<r*1.1)n++;spots.push([n,x,y])}
+    spots.sort((a,b)=>b[0]-a[0]);const use=spots.filter(s=>s[0]>=Math.max(10,spots[0][0]*.6)).slice(0,160);
+    for(const q of R){const P={q,x:0,y:0,s:r,d:7},pts=[];let tw=0;
+      for(let s=0;s<NS;s++){const v=facing(P,faceOf(s));if(v<.3)continue;const w=Math.min(1,v*1.4);tw+=w;const z=project(P,CEN[s]);pts.push(z[0]/3,z[1]/3,w)}
+      for(const[,x,y]of use){let s=0;for(let i=0;i<pts.length;i+=3){const u=(x/3+pts[i]+.5)|0,v=(y/3+pts[i+1]+.5)|0;if(u>=0&&v>=0&&u<dw&&v<dh){const e=D[v*dw+u];if(e<tol)s+=pts[i+2]*(1-e/tol)}}
+        s/=tw;if(loc.length<40||s>loc[39].v){loc.push({v:s,P:{...P,x,y}});loc.sort((a,b)=>b.v-a.v);loc.length=Math.min(loc.length,40)}}}
+    top.push(...loc)}
+  let out=[];
+  for(let i=0;i<top.length;i++){if(i%30===0)await tick(.6+i/top.length*.4);
+    let P=top[i].P,e=explain(P,B),v=e.v;
+    for(let k=0;k<9;k++){if(e.pairs.length<8)break;const Q=fitPins(P,e.pairs,4);if(Q.s<.1*m||Q.s>.7*m)break;const f=explain(Q,B);if(f.v<v+.002&&k>2)break;P=Q;e=f;v=f.v}
+    out.push({P,v})}
+  out.sort((a,b)=>b.v-a.v);const k=1/(im.w/img.w);
+  return{P:scaled(out[0].P,k),v:out[0].v,all:out.slice(0,10).map(o=>({...o,P:scaled(o.P,k)})),B,k}}
+// move a pose so that chosen 3D points land on chosen image points (damped least squares)
+function fitPins(P0,pins,iters=40){
+  const apply=(P,u)=>({q:qn(qmul(qmul(qmul(qax([1,0,0],u[0]),qax([0,1,0],u[1])),qax([0,0,1],u[2])),P.q)),x:P.x+u[3]*P.s,y:P.y+u[4]*P.s,s:P.s*Math.exp(u[5]),d:Math.min(30,Math.max(3.5,P.d*Math.exp(u[6])))});
+  const S=P0.s,res=P=>{const r=[];for(const{p,to}of pins){const z=project(P,p);r.push((z[0]-to[0])/S,(z[1]-to[1])/S)}
+    r.push(.03*Math.log(P.d/7));             // weak pull to a normal camera distance
+    if(pins.length<4){r.push(.02*(P.x-P0.x)/S,.02*(P.y-P0.y)/S,.02*Math.log(P.s/S))}return r};
+  let P=P0,lam=1e-3,r=res(P),e=r.reduce((a,b)=>a+b*b,0);
+  for(let it=0;it<iters;it++){
+    const J=[];for(let i=0;i<7;i++){const u=Array(7).fill(0);u[i]=1e-4;const z=res(apply(P,u));J.push(z.map((v,k)=>(v-r[k])/1e-4))}
+    const A=J.map((a,i)=>[...J.map((b,j)=>a.reduce((s,v,k)=>s+v*b[k],0)+(i===j?lam:0)),-a.reduce((s,v,k)=>s+v*r[k],0)]);
+    for(let i=0;i<7;i++){let m=i;for(let j=i;j<7;j++)if(Math.abs(A[j][i])>Math.abs(A[m][i]))m=j;[A[i],A[m]]=[A[m],A[i]];
+      for(let j=0;j<7;j++)if(j!==i){const k=A[j][i]/A[i][i];for(let c=i;c<8;c++)A[j][c]-=k*A[i][c]}}
+    const Q=apply(P,A.map((a,i)=>Math.max(-.4,Math.min(.4,a[7]/a[i])))),z=res(Q),n=z.reduce((a,b)=>a+b*b,0);
+    if(n<e){const small=e-n<1e-10;P=Q;r=z;e=n;lam=Math.max(1e-7,lam*.3);if(small)break}else{lam*=6;if(lam>1e4)break}}
+  return P}
+// sticker colours for a pose: {s, rgb, w}
+function readStickers(img,P,im,B){
+  const k=img.w/im.w,small=scaled(P,1/k),got=new Map(explain(small,B).pairs.map(p=>[p.s,p.b])),out=[],d=im.data;
+  for(let s=0;s<NS;s++){const v=facing(P,faceOf(s));if(v<.24)continue;
+    const z=project(small,CEN[s]),R=Math.max(1,small.s*.035*Math.min(1,v*2)),c=[[],[],[]];
+    const o=got.has(s)?B[got.get(s)]:null,x0=o?o.x:z[0],y0=o?o.y:z[1];
+    for(let y=Math.ceil(y0-R);y<=y0+R;y++)for(let x=Math.ceil(x0-R);x<=x0+R;x++)if(x>=0&&y>=0&&x<im.w&&y<im.h)for(let q=0;q<3;q++)c[q].push(d[(y*im.w+x)*4+q]);
+    if(!c[0].length)continue;
+    out.push({s,rgb:c.map(a=>a.sort((p,q)=>p-q)[a.length>>1]),w:Math.min(1,v)*(o?1:.35)})}
+  return out}
+
+/* ---------- From sticker colours to a puzzle state ---------- */
+const PALETTE=[['white','#f7f7f4'],['cream','#f0dc9c'],['yellow','#ffd60a'],['orange','#ff8a14'],['red','#e0261c'],['pink','#ff9db5'],['purple','#6b2fa3'],['dark blue','#1b3fb5'],['light blue','#62b5f2'],['dark green','#0c7a3d'],['light green','#72c832'],['gray','#8b8b90']];
+const hexRgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+// brightness and two hue axes, on a log scale so that shade mostly moves the first number only
+const feat=c=>{const l=c.map(x=>Math.log(x+14)),L=(l[0]+l[1]+l[2])/3;return[L,l[0]-l[1],l[2]-(l[0]+l[1])/2]};
+const fdist=(a,b,g=0)=>Math.sqrt(.3*(a[0]-g-b[0])**2+(a[1]-b[1])**2+.7*(a[2]-b[2])**2);
+function hungarian(C){                        // least-cost assignment, row -> column
+  const n=C.length,u=Array(n+1).fill(0),v=Array(n+1).fill(0),p=Array(n+1).fill(0),way=Array(n+1).fill(0);
+  for(let i=1;i<=n;i++){p[0]=i;let j0=0;const mn=Array(n+1).fill(1e9),used=Array(n+1).fill(false);
+    do{used[j0]=true;const i0=p[j0];let d=1e9,j1=0;
+      for(let j=1;j<=n;j++)if(!used[j]){const c=C[i0-1][j-1]-u[i0]-v[j];if(c<mn[j]){mn[j]=c;way[j]=j0}if(mn[j]<d){d=mn[j];j1=j}}
+      for(let j=0;j<=n;j++)if(used[j]){u[p[j]]+=d;v[j]-=d}else mn[j]-=d;j0=j1}while(p[j0]);
+    do{const j1=way[j0];p[j0]=p[j1];j0=j1}while(j0)}
+  const r=Array(n);for(let j=1;j<=n;j++)r[p[j]-1]=j-1;return r}
+
+/* photos -> one set of readings. Each photo is first read in its own frame; shared faces tell how it was turned. */
+function joinPhotos(shots){                   // shots: [{obs}], returns {obs, faces, loose: indexes that did not fit}
+  if(!shots.length)return{obs:[],faces:new Set(),loose:[]};
+  const all=[],loose=[];let left=shots.map((s,i)=>i);
+  const put=(i,g)=>{for(const o of shots[i].obs)all.push({s:g?g.stickers[o.s]:o.s,f:feat(o.rgb),rgb:o.rgb,w:o.w,shot:i});left=left.filter(x=>x!==i)};
+  const seed=left.reduce((a,b)=>shots[b].obs.length>shots[a].obs.length?b:a);put(seed,null);
+  while(left.length){
+    const have=new Map();for(const o of all){(have.get(o.s)||have.set(o.s,[]).get(o.s)).push(o)}
+    let best=null;
+    for(const i of left){const list=[];
+      for(const g of GROUP){let c=0,w=0,n=0;const diffs=[];
+        for(const o of shots[i].obs){const h=have.get(g.stickers[o.s]);if(!h)continue;const f=feat(o.rgb);
+          let b=h[0];for(const x of h)if(x.w>b.w)b=x;diffs.push([f,b.f,Math.min(o.w,b.w)])}
+        n=diffs.length;if(n<10)continue;
+        const gain=diffs.map(d=>d[0][0]-d[1][0]).sort((a,b)=>a-b)[n>>1];
+        for(const[a,b,k]of diffs){c+=k*Math.min(1,fdist(a,b,gain));w+=k}
+        list.push({i,g,c:c/w-.0006*n,n})}
+      list.sort((a,b)=>a.c-b.c);
+      if(list.length&&list[0].c<.24&&(list.length<2||list[1].c>list[0].c*1.25+.03)&&(!best||list[0].c<best.c))best=list[0]}
+    if(!best){loose.push(...left);break}
+    put(best.i,best.g)}
+  const faces=new Set(all.filter(o=>o.s%11===0&&o.w>.2).map(o=>faceOf(o.s)));
+  return{obs:all,faces,loose}}
+
+const TURNS={3:[[0,1,2],[1,2,0],[2,0,1]],2:[[0,1],[1,0]]};
+function decode(obs){                         // -> {col, sure, ref}: col[s] = index of the face whose colour it is
+  const by=Array.from({length:NS},()=>[]);for(const o of obs)by[o.s].push(o);
+  const ref=Array.from({length:12},(_,f)=>{const l=by[f*11],w=l.reduce((a,o)=>a+o.w,0);return[0,1,2].map(k=>l.reduce((a,o)=>a+o.f[k]*o.w,0)/w)});
+  const first=ref.map(r=>r.slice()),gain={},key=o=>o.shot+'/'+faceOf(o.s);
+  let col=SOLVED.map(faceOf),cost;
+  const solve=slots=>{const pick=slots.map(sl=>slots.map(p=>{let b=null;for(const t of TURNS[sl.length]){let c=0;sl.forEach((s,i)=>c+=cost[s][faceOf(p[t[i]])]);if(!b||c<b.c)b={c,t}}return b}));
+    const a=hungarian(pick.map(r=>r.map(x=>x.c)));slots.forEach((sl,i)=>sl.forEach((s,k)=>col[s]=faceOf(slots[a[i]][pick[i][a[i]].t[k]])))};
+  for(let it=0;it<7;it++){
+    cost=by.map(l=>{const w=l.reduce((a,o)=>a+o.w,0);return ref.map(r=>w?l.reduce((a,o)=>a+o.w*Math.min(1.2,fdist(o.f,r,gain[key(o)]||0)),0)/w:.6)});
+    solve(CORNERS);solve(EDGES);
+    const sum={};for(const o of obs){const k=key(o),x=sum[k]??=[0,.6];x[0]+=o.w*(o.f[0]-ref[col[o.s]][0]);x[1]+=o.w}
+    for(const k in sum)gain[k]=sum[k][0]/sum[k][1];
+    for(let c=0;c<12;c++){const t=[...first[c].map(x=>x*1.5),1.5];for(const o of obs)if(col[o.s]===c&&fdist(o.f,ref[c],gain[key(o)])<.6){t[0]+=o.w*(o.f[0]-gain[key(o)]);t[1]+=o.w*o.f[1];t[2]+=o.w*o.f[2];t[3]+=o.w}
+      ref[c]=[0,1,2].map(k=>t[k]/t[3])}}
+  const doubt=new Set();
+  const total=sl=>sl.reduce((a,s)=>a+cost[s][col[s]],0);
+  // repair the three things that no real puzzle can break, by the change the photos object to least
+  for(let g=0;g<3;g++){const st=readState(col);if(st.bad.length||!st.issue)break;
+    let b=null;const tryIt=(slots,ch)=>{const old=slots.map(s=>col[s]),c0=total(slots);ch();const c=total(slots)-c0,n=slots.map(s=>col[s]),z=readState(col);slots.forEach((s,i)=>col[s]=old[i]);
+      if(!z.bad.length&&(z.issue===null||z.level<st.level)&&(!b||c<b.c))b={c,slots,n}};
+    const set=(sl,v)=>sl.forEach((s,i)=>col[s]=v[i]);
+    const same=[CORNERS,EDGES];
+    for(const G of same)for(const x of G){const v=x.map(s=>col[s]);for(const t of TURNS[x.length].slice(1))tryIt(x,()=>set(x,t.map(i=>v[i])))
+      for(const y of G)if(x[0]<y[0]){const u=y.map(s=>col[s]);for(const t of TURNS[x.length])for(const r of TURNS[x.length])tryIt([...x,...y],()=>{set(x,t.map(i=>u[i]));set(y,r.map(i=>v[i]))})}}
+    if(!b)break;b.slots.forEach((s,i)=>{if(col[s]!==b.n[i])doubt.add(s);col[s]=b.n[i]})}
+  for(let s=0;s<NS;s++)if(s%11){const c=cost[s],m=Math.min(...c.filter((_,i)=>i!==col[s]));if(c[col[s]]>m+.12||c[col[s]]>.55||!by[s].length)doubt.add(s)}
+  // average seen colour of each face colour, for naming
+  const rgb=ref.map((_,c)=>{const l=obs.filter(o=>col[o.s]===c&&!doubt.has(o.s)).sort((a,b)=>b.f[0]-a.f[0]).slice(0,8);return[0,1,2].map(k=>l.reduce((a,o)=>a+o.rgb[k],0)/Math.max(1,l.length))});
+  return{col,doubt,rgb}}
+function nameColours(rgb){const nw=Math.max(...rgb.map(c=>Math.min(...c)),120);   // scale to the brightest neutral
+  const F=rgb.map(c=>feat(c.map(x=>Math.min(255,x*235/nw)))),G=PALETTE.map(p=>feat(hexRgb(p[1])));
+  return hungarian(F.map(f=>G.map(g=>fdist(f,g))))}
+
+/* colours -> pieces. bad: slots whose colours match no piece, or a piece used twice */
+function readState(col){
+  const state=Array(NS).fill(-1),bad=[],lost=[];
+  for(let f=0;f<12;f++)state[f*11]=f*11;
+  let ct=0,ef=0;const perms=[];
+  for(const G of[CORNERS,EDGES]){const seen=new Map(),perm=[];
+    G.forEach((sl,i)=>{if(sl.some(s=>col[s]<0)){bad.push({slots:sl,why:'blank'});return}
+      let hit=null;G.forEach((p,j)=>TURNS[p.length].forEach((t,r)=>{if(sl.every((s,k)=>col[s]===faceOf(p[t[k]])))hit={j,r,t,p}}));
+      if(!hit){bad.push({slots:sl,why:'none'});return}
+      if(seen.has(hit.j)){bad.push({slots:[...sl,...G[seen.get(hit.j)]],why:'twice'});return}
+      seen.set(hit.j,i);perm[i]=hit.j;sl.forEach((s,k)=>state[s]=hit.p[hit.t[k]]);if(sl.length===3)ct+=hit.r;else ef+=hit.r});
+    perms.push(perm)}
+  if(bad.length)return{state:null,bad,issue:'pieces'};
+  const odd=p=>{let o=0;const v=[];p.forEach((_,i)=>{let n=0;for(let x=i;!v[x];x=p[x]){v[x]=1;n++}if(n)o+=n-1});return o%2};
+  // twist is counted against a reference that differs by a constant between slots; checked relative to solved
+  const a=odd(perms[0]),b=odd(perms[1]),twist=ct%3,flip=ef%2,level=a+b+(twist?1:0)+flip;
+  return{state,bad,level,issue:level?(twist?'twist':flip?'flip':'swap'):null}}
+
+/* ---------- Solver: layer by layer, each insertion found by shortest-path search ---------- */
+const ALGS=["F1R1U1R4U4F4","F1R1U2R4U3F4","F1U1R1U4R4F4","F1U2R1U3R4F4","R4F4U3F1U2R1","R4F4U4F1U1R1","R4U3F4U2F1R1","R4U4F4U1F1R1","F1U1F4U1F1U3F4","F1U1R1U1R4U3F4","F1U1F4U2F1U2F4","F1U2F4U4F1U4F4","F1U2R1U4R4U4F4","F1U3F4U3F1U4F4","F1U2F4U1F1U2F4","F1U3F4U4F1U3F4","F2U2F3U1F2U2F3","F2U3F3U4F2U3F3","F4U2F1U1F4U2F1","F4U2F1U2F4U1F1","F4U3F1U4F4U3F1","F4U4F1U3F4U3F1","F4U3F1U1F4U1F1","F4U4F1U4F4U2F1","R1U1R4U1R1U3R4","R1U1R4U2R1U2R4","R1U2R4U4R1U4R4","R1U3R4U3R1U4R4","R1U3R4U4R1U3R4","R2U2R3U1R2U2R3","R2U3R3U4R2U3R3","R4U2R1U2R4U1R1","R4U3R1U4R4U3R1","R4U4R1U3R4U3R1","R4U3F4U1F1U1R1","R4U3R1U1R4U1R1","R4U4F4U4F1U2R1","R4U4R1U4R4U2R1","F1U1F1R4F4R1U4F4","F1U1R4F1R1F4U4F4","F1U2F1R4F4R1U3F4","F1U2R4F1R1F4U3F4","R4U3F1R4F4R1U2R1","R4U3R4F1R1F4U2R1","R4U4R4F1R1F4U1R1","R4U4F1R4F4R1U1R1","F1R4F4R1U1R1U4R4","F1R4F4R1U3R1U2R4","R1U1R4U4R4F1R1F4","R1U3R4U2R4F1R1F4","F4U2F1U3F1R4F4R1","R4F1R1F4U2F4U3F1","F4U4F1U1F1R4F4R1","R4F1R1F4U4F4U1F1","F4U4F2R4F4R2U4R4","R1U1R3F1R1F3U1F1","F1R1U1R4F4U2F1U2F4","F1R1U1R4U1R1U3R4F4","F1U3F4U3F1R1U4R4F4","F1R1U2R4U4R1U4R4F4","F1R1U2R4F4U4F1U4F4","F1R1U2R4F4U1F1U2F4","F1U1F4U1F1R1U3R4F4","R4F4U1F1U2F4U4F1R1","F1U3F4U4F1R1U3R4F4","R4F4U3F1R1U4R4U3R1","R4F4U3F1R1U1R4U1R1","R4F4U3F1U1F4U1F1R1","R4U2R1U1R4F4U2F1R1","R4U4R1U4R4F4U2F1R1","F1R1U4R4U3R1U1R4F4","R4F4U4F1U4F4U2F1R1","R4F4U4F1R1U3R4U3R1","R4U2R1U2R4F4U1F1R1","F1R1U1R3F1R1F4U4F4","F1U1F1R4F4R2U4R4F4","F1R1U2R3F1R1F4U3F4","F1U2F1R4F4R2U3R4F4","R4F4U3F2R4F4R1U2R1","R4U3R4F1R1F3U2F1R1","R4F4U4F2R4F4R1U1R1","R4U4R4F1R1F3U1F1R1","F1U1F3U2F2U2F3U1F1","F4U4F2U3F3U3F2U4F4","F1U1F4R4F1U4F4U1R1","R4U4F1U1F4R1F1U4F4","F1U1R3U4R2F4R3U1R2","R3U4R2F1R3U1R2U4F4","F1U1R4U4F4U1F1R1F4","F1R4F4U4F1U1R1U4F4","F1U2F3U4F2U4F3U2F1","F4U3F2U1F3U1F2U3F4","F1U2F4R4F1U3F4U2R1","R4U3F1U2F4R1F1U3F4","F1U2R3U3R2F4R3U2R2","R3U3R2F1R3U2R2U3F4","F1R4F4U3F1U2R1U3F4","F1U3F2U3F3U4F2U3F2","F3U2F3U1F2U2F3U2F4","F1U3F3U4F2U3F3U3F1","F4U2F2U2F3U1F2U2F4","F1R1U4R4U1R1U1R4F4","F1R1F1U2F4R4F1U3F3","F2U2F4R1F1U3F4R4F4","F1R2U1R3U1R2U3R3F4","F1R2U2R3U4R2U4R3F4","F1R2U1R4U1R1U3R3F4","F1R2U2R4U4R1U4R3F4","F1R4F3R1U3R1U2R4F1","F4R1U3R4U2R4F2R1F4","F2U2F1R4F3R1F1U3F3","F2U2F4R4F2R1F4U3F3","R4U2R2U2R3U1R2U2R4","F4U2F1R1U1R4F4U2F1","F4U3F1R1U4R4F4U3F1","F4U2F1R4F1R1F3U3F1","F4U2F2R4F4R1F4U3F1","F4U3F1R4F1R1F3U2F1","F4U3F2R4F4R1F4U2F1","F4U4F1R1U4R4F4U1F1","F4U4F1R1U3R4F4U1F1","F4U4F1R1U2R4F4U1F1","F4R1U2R4U1R1U2R4F1","R1U1R3U2R2U2R3U1R1","R4U4R2U3R3U3R2U4R4","R1U1R4F4U3F1R1U4R4","R1U1R4F4U2F1R1U4R4","R1U1R4F4U1F1R1U4R4","R1U2R3U4R2U4R3U2R1","R4U3R2U1R3U1R2U3R4","R1U2R3F1R1F4R1U3R4","R1U2R4F1R4F4R2U3R4","R1U2R4F4U1F1R1U2R4","R1U3R4F4U4F1R1U3R4","R1U3R2U3R3U4R2U3R2","R3U2R3U1R2U2R3U2R4","R1U3R3U4R2U3R3U3R1","R1U3R3F1R1F4R1U2R4","R1U3R4F1R4F4R2U2R4","R1F4U2F1U3F1R3F4R1","R1F4U3F1U4F4U3F1R4","R4F1R2F4U2F4U3F1R4","R2U3R2F1R2F4R1U2R3","R2U3R4F1R3F4R3U2R3","R2U3R2F4R3U2R2F1R1","R4F4R3U3R2F1R3U2R3","R4F1R1U2R4U3F4U2R1","R4U4F1U1R1U4R4F4R1","R4F1R1U1R4U4F4U1R1","R4F3U3F1U1F4U1F2R1","R4F3U4F1U4F4U2F2R1","R4F3U3F2U1F3U1F2R1","R4F3U4F2U4F3U2F2R1","R4F4U1F1U4F4U4F1R1","F1U1R1U4R4U1R1U4R4F4","F1U1R1U4R4U2R1U3R4F4","F1U2R1U3R4U1R1U4R4F4","F1U2R1U3R4U2R1U3R4F4","F1R1U1R4U4R1U1R4U4F4","F1R1U1R4U4R1U2R4U3F4","F1R1U2R4U3R1U1R4U4F4","F1R1U2R4U3R1U2R4U3F4","R4U3F4U2F1U3F4U2F1R1","R4U3F4U2F1U4F4U1F1R1","R4U4F4U1F1U3F4U2F1R1","R4U4F4U1F1U4F4U1F1R1","R4F4U3F1U2F4U3F1U2R1","R4F4U3F1U2F4U4F1U1R1","R4F4U4F1U1F4U3F1U2R1","R4F4U4F1U1F4U4F1U1R1","F1U2F4U4F1R1U1R4U3F4","F1U2F4U4F1U1R1U3R4F4","F1U2R1U4R4F4U1F1U3F4","F1U2R1U4R4F4U2F1U2F4","F1U2R1U4R4U1R1U3R4F4","F1U3F4U3F1R1U1R4U3F4","F1U3F4U3F1U1R1U3R4F4","F1R1U2R4U4F4U1F1U3F4","F1R1U2R4U4R1U1R4U3F4","F1R1U2R4U4F4U2F1U2F4","F1U1F4U1F1U4R1U4R4F4","F1U1R1U1R4F4U4F1U4F4","F1U1R1U1R4U4R1U4R4F4","F1U3F4U4F1U4R1U4R4F4","F1R1U1R4U1F4U4F1U4F4","F1R1U1R4U1R1U4R4U4F4","F1R1U1R4U1F4U1F1U2F4","F1U1F4U2F1U3R1U4R4F4","F1U1F4U2F1U4R1U3R4F4","F1U2F4U1F1U3R1U4R4F4","F1U2F4U1F1U4R1U3R4F4","F1R1U1R4U2F4U3F1U4F4","F1R1U1R4U2F4U4F1U3F4","F1R1U2R4U1F4U3F1U4F4","F1R1U2R4U1F4U4F1U3F4","R4U3R1U4R4U1F4U2F1R1","R4U3R1U4R4U2F4U1F1R1","R4U4R1U3R4U1F4U2F1R1","R4U4R1U3R4U2F4U1F1R1","R4F4U3F1U4R1U1R4U2R1","R4F4U3F1U4R1U2R4U1R1","R4F4U4F1U3R1U1R4U2R1","R4F4U4F1U3R1U2R4U1R1","R4U2R1U1R4U1F4U1F1R1","R4U4F4U4F1R1U1R4U1R1","R4U4F4U4F1U1F4U1F1R1","R4U4R1U4R4U1F4U1F1R1","R4F4U4F1U4R1U4R4U3R1","R4F4U4F1U4F4U1F1U1R1","R4F4U4F1U4R1U1R4U1R1","R4U2R1U2R4F4U4F1U2R1","R4U2R1U2R4U4F4U2F1R1","R4U3F4U1F1R1U3R4U3R1","R4U3F4U1F1R1U4R4U2R1","R4U3F4U1F1U4F4U2F1R1","R4U3R1U1R4F4U4F1U2R1","R4U3R1U1R4U4F4U2F1R1","R4F4U3F1U1R1U3R4U3R1","R4F4U3F1U1F4U4F1U2R1","R4F4U3F1U1R1U4R4U2R1","F1U1R4F1R1F3U1F1U3F4","F1U1R4F1R1F3U2F1U2F4","F1U1R4F1R1F4R1U4R4F4","F1U2F4U4F2R4F4R1U4F4","F1U3F4U3F2R4F4R1U4F4","F1R1U1R4F1R4F4R1U4F4","F1U1F1R4F4R2U1R4U3F4","F1U2R1U4R3F1R1F4U4F4","F1U1F4U1F2R4F4R1U3F4","F1U2R4F1R1F3U4F1U4F4","F1U2R4F1R1F3U1F1U2F4","F1U2R4F1R1F4R1U3R4F4","F1U3F4U4F2R4F4R1U3F4","F1R1U2R4F1R4F4R1U3F4","F1U1R1U1R3F1R1F4U3F4","F1U2F1R4F4R2U4R4U4F4","F4U2F1U2F1R4F4R2U4R4","F4U3F1U1F1R4F4R2U4R4","R1U1R3F1R1F4U3F4U3F1","R1U1R3F1R1F4U4F4U2F1","F4U4F2R4F4R1U1R1U3R4","F4U4F2R4F4R1U2R1U2R4","R1U2R4U4R4F1R1F3U1F1","R1U3R4U3R4F1R1F3U1F1","R4U3R4F1R1F3U1F1U1R1","R4U4F4U4F2R4F4R1U2R1","R4U2R1U1R3F1R1F4U2R1","R4U3F1R4F4R2U4R4U3R1","R4U3F1R4F4R2U1R4U1R1","R4U3F1R4F4R1F4U2F1R1","R4U4R1U4R3F1R1F4U2R1","R4F4U3F1R4F1R1F4U2R1","R4U3F4U1F2R4F4R1U1R1","R4U4R4F1R1F3U4F1U2R1","R4U2R1U2R3F1R1F4U1R1","R4U3R1U1R3F1R1F4U1R1","R4U4F1R4F4R2U3R4U3R1","R4U4F1R4F4R2U4R4U2R1","R4U4F1R4F4R1F4U1F1R1","R4F4U4F1R4F1R1F4U1R1","F1U2F4U4R4F1U4F4U1R1","F1U3F4U3R4F1U4F4U1R1","R4U4F1U1F4R1U1F1U3F4","R4U4F1U1F4R1U2F1U2F4","F1R1U1R2U4R2F4R3U1R2","R3U4R2F1R3U1R3U4R4F4","F1R1U1R3U4F4U1F1R1F4","F1R4F4U4F1U1R2U4R4F4","F1R4F4U4F1R1F4R4U1R1","R4U4R1F1R4F4U1F1R1F4","F1U1F4U1R4F1U3F4U2R1","F1U3F4U4R4F1U3F4U2R1","R4U3F1U2F4R1U4F1U4F4","R4U3F1U2F4R1U1F1U2F4","F1R1U2R2U3R2F4R3U2R2","R3U3R2F1R3U2R3U3R4F4","F1R4F4U3F1U2R2U3R4F4","F1R4F4U3F1R1F4R4U2R1","R4U3R1F1R4F4U2F1R1F4","F1U1R1U3R4U4R1U1R4F4","F1U1R1U3R4U3R1U1R4F4","F1U1R1U3R4U1R1U1R4F4","F1U2R1U2R4U4R1U1R4F4","F1U2R1U2R4U3R1U1R4F4","F1U2R1U2R4U1R1U1R4F4","F1R1U4R4U1R1U2R4U4F4","F1R1U4R4U2R1U2R4U4F4","F1R1U4R4U3R1U2R4U4F4","F1R1U4R4U3R1U3R4U3F4","F1R1U4R4U4R1U2R4U4F4","F1R1U4R4U4R1U3R4U3F4","F4U3F1U4R1U1R4F4U2F1","F4U3F1R1U4R4U1F4U2F1","F4U3F1R1U4R4U2F4U1F1","F4U4F1U3R1U1R4F4U2F1","F4U2F2R4F4R1U1F4U2F1","F4U2F2R4F4R1U2F4U1F1","F4U3F1U4R4F1R1F3U3F1","F4U4F1U3R4F1R1F3U3F1","F4U2F1U1R1U4R4F4U3F1","F4U2F1R1U1R4U4F4U3F1","F4U2F1R1U1R4U1F4U1F1","F4U4F1U4R1U4R4F4U3F1","F4U2F1U1R4F1R1F3U2F1","F4U3F2R4F4R1U4F4U3F1","F4U2F1U2R1U4R4F4U1F1","F4U2F1U2R1U2R4F4U1F1","F4U3F1U1R1U4R4F4U1F1","F4U3F1U1R1U3R4F4U1F1","F4U3F1U1R1U2R4F4U1F1","F4U4F1R1U1R4U3F4U3F1","F4U4F1R1U1R4U4F4U2F1","F4U4F1R1U2R4U3F4U3F1","F4U4F1R1U2R4U4F4U2F1","F4U4F1R1U3R4U4F4U2F1","F4U4F1R1U4R4U3F4U3F1","F4U4F1R1U4R4U4F4U2F1","R1U1R4F4U1F1U1R1U3R4","R1U1R4F4U1F1U2R1U2R4","R1U1R4F4U2F1U2R1U2R4","R1U1R4F4U3F1U1R1U3R4","R1U1R4F4U3F1U2R1U2R4","R1U1R4F4U4F1U1R1U3R4","R1U1R4F4U4F1U2R1U2R4","R1U2R4U4F4U2F1R1U4R4","R1U2R4U4F4U1F1R1U4R4","R1U3R4U3F4U3F1R1U4R4","R1U3R4U3F4U2F1R1U4R4","R1U3R4U3F4U1F1R1U4R4","R1U1R4U1F1R4F4R2U3R4","R1U2R3F1R1F4U1R1U2R4","R1U3R4U4F1R4F4R2U3R4","R1U1R4U1F4U1F1R1U2R4","R1U3R4U4F4U1F1R1U2R4","R1U3R4F4U4F1U4R1U4R4","R1U3R4F4U4F1U1R1U2R4","R1U1R4U2F1R4F4R2U2R4","R1U2R4U1F1R4F4R2U2R4","R1U3R3F1R1F4U3R1U4R4","R1U1R4U2F4U4F1R1U3R4","R1U2R4F4U1F1U3R1U4R4","F1U2F4R4F1R1U3R4F4R1","F1U2F4R4F1U3F3U2F1R1","R4F1R1U2R4F4R1F1U3F4","R4F1R1U2R4U3F3U2F1R1","R4F4U3F2U2F4R1F1U3F4","F1U2R4U3R1F4U4R4U3R1","F1U2R4U3R1F4U1R4U1R1","R4U2R1U1F1R4U2R1U3F4","R4U4R1U4F1R4U2R1U3F4","F1U1F4R4F1R1U4R4F4R1","F1U1F4R4F1U4F3U1F1R1","R4F1R1U1R4F4R1F1U4F4","R4F1R1U1R4U4F3U1F1R1","R4F4U4F2U1F4R1F1U4F4","R4F4U4F2U1R1U4R4F4R1","F1U1R4U4R1F4U3R4U3R1","F1U1R4U4R1F4U4R4U2R1","R4U2R1U2F1R4U1R1U4F4","R4U3R1U1F1R4U1R1U4F4","R4U3F4U3F1U4F4U4F1R1","R4U3F4U3F1U2F4U4F1R1","R4U3F4U3F1U1F4U4F1R1","R4U4F4U2F1U4F4U4F1R1","R4U4F4U2F1U2F4U4F1R1","R4U4F4U2F1U1F4U4F1R1","R4F4U1F1U1F4U2F1U2R1","R4F4U1F1U1F4U3F1U1R1","R4F4U1F1U2F4U2F1U2R1","R4F4U1F1U2F4U3F1U1R1","R4F4U1F1U3F4U3F1U1R1","R4F4U1F1U4F4U3F1U1R1","F1U1F1U1R1U4R4F4U4F4","F1U1F1R1U1R4U4F4U4F4","F1U2F4U2F1R1U4R4U1F4","F1U3F4U1F1R1U4R4U1F4","F1U1F4U4R4U3F1U2F4R1","F1U2F4U3R4U3F1U2F4R1","F1U3F4U2R4U3F1U2F4R1","R4F1U3F4U2R1U1F1U4F4","R4F1U3F4U2R1U3F1U2F4","F1U1F4R1U2F1U2F4U1R4","R1U4F1U3F4U3R4F1U4F4","R1F1R4U1R1F4R4F1U4F4","R4U1F1U2F4U4R1F1U4F4","F1U1R4U3R2U1R3U1R1F4","F1R4U4R2U4R3U2R1U4F4","R1U3F1U1F4U1R4F1U3F4","R1F1R4U2R1F4R4F1U3F4","F1U2F4R4U1F1U2F4U4R1","R4U1F1U3F4U4R1F1U3F4","F1U2R4U2R2U2R3U1R1F4","F1R4U4R2U3R3U3R1U3F4","F1U2R4U4F4U1F1R1U3F4","F1U2R4F4U4F1U1R1U3F4","F1U2R4U4R1U4F4R4U2R1","F1U3F1U2R4U3F4U2R1F4","F1R4U3F1U2R1U3F4U2F4","F1U3F4R1F1R4U2R1F4R4","R1F1R4U3R1F4R4F1U2F4","F1U3F4R4U1F1U1F4U4R1","R4U1F1U4F4U4R1F1U2F4","F1R1U3R4U3F4U3F1U1F4","F1U4F4U3F1U1R1U2R4F4","F1R1U3R4U4F4U2F1U1F4","F1U4R4U1R1U1F4R4U3R1","R4U2R1F1U4R4U4R1U1F4","F1U4R4U2R1U1F4R4U2R1","R4U3R1F1U4R4U3R1U1F4","F1U4R4U3R1U1F4R4U1R1","F1U4R4U4R1U3R4U3R1F4","F1R4U2R1U3F4U4R4U1R1","R4U3R1U2F1U2R4U3R1F4","R4U4R1U1F1U2R4U3R1F4","F1R4U2R1F4R4F1U3F4R1","R4F1U2F4R1F1R4U3R1F4","F1R4U3F1R1F4R4U2R1F4","F1R4U3R1F1R4F4U2R1F4","F1R4U3R1F4R4F1U2F4R1","R4F1U3F4R1F1R4U2R1F4","F2U1F4U1R1U4R4F1U4F3","F2U1F4R1U1R4U4F1U4F3","F3R4F2U2F3R1F2R4U3R1","R4U2R1F3R4F2U3F3R1F2","F3R4F2U3F3R1F2R4U2R1","F3R4F2U4F3R1F2R4U1R1","F4U1R4U2R1U2F1R4U1R1","R4U4R1F4U3R4U3R1U4F1","F4U2F1U4R1U2R4F4U2F1","F4U2F1R1U4R4U2F4U2F1","F4U2F1R1U4R4U3F4U1F1","F4U3F1U3R1U2R4F4U2F1","F4U3F1R1U3R4U1F4U3F1","F4U3F1R1U3R4U2F4U2F1","F4U3F1R1U3R4U3F4U1F1","F4U4F1U2R1U2R4F4U2F1","F4U2F2U1R1U4R4F3U3F1","F4U2F2R1U1R4U4F3U3F1","F4U2F2U2R1U3R4F3U1F1","F4U4F2R1U2R4U3F3U3F1","F4U3F2U1R1U4R4F3U1F1","F4U4F2R1U1R4U4F3U2F1","F4U3R4U4F1U1F4R1U2F1","F4U3R4F1U4F4U1R1U2F1","F4U3R4U4F4U1F1R1U2F1","F4U3R4F4U4F1U1R1U2F1","R1U1R3F4U3F1U2R2U2R4","R1U3R3U3F4U2F1R2U4R4","R1U1R3F4U4F1U1R2U3R4","R1U2R3U4F4U1F1R2U4R4","R1U1R4U3F4U3F1R1U3R4","R1U2R4U2F4U3F1R1U3R4","R1U2R4F4U2F1U2R1U4R4","R1U2R4F4U2F1U3R1U3R4","R1U2R4F4U2F1U4R1U2R4","R1U3R4F4U1F1U2R1U4R4","R1U3R4F4U1F1U3R1U3R4","R1U2F1U1R1U4R4F4U3R4","R1U2F1R1U1R4U4F4U3R4","R1U2F1U1R4U4R1F4U3R4","R1U2F1R4U1R1U4F4U3R4","R1U3R3U4F4U1F1R2U2R4","R1U3R3F4U4F1U1R2U2R4","R2U4R2U4F4U1F1R3U1R3","R2U4R2F4U4F1U1R3U1R3","R4U2R1U3R4U1F1R4F4R2","R4U3R1U2R4U1F1R4F4R2","R4U1F1U1F4U2F1U2F4R1","R4F4U2F1U2R1U2R4U4R1","R4U2R4U3F1U2R1U3F4R1","R4F1U2R4U3F4U2R1U3R1","R4U3F1U1R1U4R4F4U2R1","R4U3F1R1U1R4U4F4U2R1","R4U3F1U3F3U3F2U4F4R1","R4F1U1F3U2F2U2F4U2R1","R4U4F1U2F3U4F2U4F4R1","R4F1U1F3U1F2U3F4U1R1","R4U4R4U4F4U1F1R1U1R1","R4U4R4F4U4F1U1R1U1R1","R4F1U2F4R4F1R1U3F4R1","R4F1U2R4F4R1F1U3F4R1"];
+const WORDS=[];                               // building blocks for the first layers
+for(let m=0;m<48;m++)WORDS.push([m]);
+for(let a=0;a<12;a++)for(const b of ADJ[a])for(let i=0;i<4;i++)for(let j=0;j<4;j++)WORDS.push([a*4+i,b*4+j,a*4+3-i]);
+const SHORT=WORDS.length;
+for(let a=0;a<12;a++)for(const b of ADJ[a])for(const c of ADJ[b])if(c!==a)for(const i of[0,3])for(let j=0;j<4;j++)for(let k=0;k<4;k++)
+  WORDS.push([a*4+i,b*4+j,c*4+k,b*4+3-j,a*4+3-i]);
+const WMAP=WORDS.map(wordMap);
+class Buckets{constructor(){this.b=[];this.i=0}push(d,x){(this.b[d]??=[]).push(x)}
+  pop(){while(this.i<this.b.length){const q=this.b[this.i];if(q&&q.length)return[this.i,q.pop()];this.i++}}}
+
+// shortest list of words taking the pieces at `from` to `to` (one or two pieces)
+function insert(from,to,words,cap){
+  const two=from.length>1,S=132*132,dist=new Uint8Array(S).fill(255),prev=new Int32Array(S),via=new Int16Array(S);
+  const s0=from[0]*132+(two?from[1]:0),goal=to[0]*132+(two?to[1]:0),q=new Buckets();
+  dist[s0]=0;q.push(0,s0);let e;
+  while((e=q.pop())){const[d,s]=e;if(d>dist[s])continue;
+    if(s===goal){const o=[];let x=s;while(x!==s0){o.unshift(...WORDS[via[x]]);x=prev[x]}return{cost:d,moves:o}}
+    const a=s/132|0,b=s%132;
+    for(const w of words){const m=WMAP[w],t=m[a]*132+(two?m[b]:0),c=d+WORDS[w].length;
+      if(c<=cap&&c<dist[t]){dist[t]=c;prev[t]=s;via[t]=w;q.push(c,t)}}}
+  return null}
+
+/* last layer tables, built once for face 0 and carried to other faces by rotation */
+const symCache={};
+function symTo(f,k){                          // face relabelling: 0 -> f, FE[0][i] -> FE[f][i+k]
+  const map=Array(12);map[0]=f;for(let i=0;i<5;i++)map[FE[0][i]]=FE[f][(i+k)%5];
+  for(let x=0;x<12;x++)if(map[x]===undefined)map[x]=OPP[map[OPP[x]]];return map}
+const relabel=(w,map)=>w.map(m=>map[m>>2]*4+(m&3));
+const LLC=[0,1,2,3,4].map(k=>1+k),LLE=[0,1,2,3,4].map(k=>6+k);   // face-0 stickers of the last-layer pieces
+let LLT=null;
+function llTables(){
+  if(LLT)return LLT;
+  const algs=[];                              // {w, map}
+  for(let t=0;t<4;t++)algs.push([t]);
+  for(const s of ALGS){const w=s.match(/../g).map(x=>({U:0,F:FE[0][0],R:FE[0][1]})[x[0]]*4+ +x[1]-1);
+    for(let k=0;k<5;k++)algs.push(relabel(w,symTo(0,k)))}
+  const list=algs.map(w=>({w,m:wordMap(w)}));
+  const twist=(m,s)=>{const p=PIECE[m[s]];return p.findIndex(x=>faceOf(x)===0)};  // how many places from s to the top sticker
+  for(const a of list){
+    a.ct=LLC.map(s=>{const p=PIECE[a.m[s]],top=p.findIndex(x=>faceOf(x)===0),at=p.indexOf(a.m[s]);return[faceK(p[top]),(at-top+3)%3]});
+    a.et=LLE.map(s=>{const p=PIECE[a.m[s]],top=p.findIndex(x=>faceOf(x)===0);return[faceK(p[top]),p.indexOf(a.m[s])===top?0:1]});
+    a.pure=a.ct.every(x=>!x[1])&&a.et.every(x=>!x[1])}
+  function faceK(s){return(s-1)%5}
+  const step=(st,a)=>{const n=Array(20);for(let i=0;i<5;i++){
+      const c=a.ct[i],e=a.et[i];n[c[0]]=st[i];n[5+c[0]]=(st[5+i]+c[1])%3;n[10+e[0]]=st[10+i];n[15+e[0]]=(st[15+i]+e[1])%2}return n};
+  // permutations with everything facing up: distances outwards from solved
+  const pure=list.filter(a=>a.pure).map(a=>({...a,iv:a.w.slice().reverse().map(inv)}));
+  const id=[0,1,2,3,4,0,0,0,0,0,0,1,2,3,4,0,0,0,0,0],P=new Map(),q=new Buckets();
+  P.set(id.join(''),{d:0,w:[]});q.push(0,id);let e;
+  while((e=q.pop())){const[d,s]=e,k=s.join('');if(d>P.get(k).d)continue;
+    for(const a of pure){const n=step(s,a),nk=n.join(''),c=d+a.w.length,o=P.get(nk);
+      if(!o||c<o.d){P.set(nk,{d:c,next:k,w:a.iv});q.push(c,n)}}}
+  // orientations: distance to all-facing-up, for the pattern alone
+  const O=new Map(),q2=new Buckets(),key=s=>s.slice(5,10).join('')+s.slice(15).join('');
+  O.set(key(id),{d:0});q2.push(0,id);
+
+  while((e=q2.pop())){const[d,s]=e;if(d>O.get(key(s)).d)continue;
+    for(const a of list){const n=step(s,a),nk=key(n),c=d+a.w.length,o=O.get(nk);if(!o||c<o.d){O.set(nk,{d:c});q2.push(c,n)}}}
+  return LLT={list,P,O,step,key}}
+
+function lastLayer(pos,U){                    // pos: where every sticker is; everything outside face U solved
+  const T=llTables(),map=symTo(U,0),back=Array(12);map.forEach((x,i)=>back[x]=i);
+  const st=Array(20).fill(0);
+  for(let i=0;i<5;i++)for(const[off,b]of[[1,0],[6,10]]){
+    const home=U*11+off+i,at=pos[home],p=PIECE[at],top=p.findIndex(x=>faceOf(x)===U),slot=(p[top]-U*11-1)%5;
+    st[b+slot]=i;st[b+5+slot]=(p.indexOf(at)-top+p.length)%p.length}
+  // orient (a beam of near-shortest ways), then permute with whichever total is least
+  let best=null;const L=T.P;let beam=new Map([[st.join(''),{s:st,w:[]}]]);
+  for(let depth=0;depth<9&&beam.size;depth++){
+    const next=new Map();
+    for(const[k,{s,w}]of beam){
+      const p=L.get(k);if(p&&(!best||w.length+p.d<best.n))best={n:w.length+p.d,o:w,k};
+      const base=T.O.get(T.key(s)).d;
+      for(const a of T.list){const l=w.length+a.w.length;if(best&&l>=best.n)continue;
+        const n=T.step(s,a),o=T.O.get(T.key(n)).d;if(a.w.length+o>base+(depth<2?5:0))continue;
+        const nk=n.join(''),x=next.get(nk);if(!x||l<x.w.length)next.set(nk,{s:n,w:[...w,...a.w],r:l+o+(L.get(nk)?.d??6)})}}
+    beam=new Map([...next].sort((x,y)=>x[1].r-y[1].r).slice(0,25))}
+  if(!best)return null;
+  const perm=[];let k=best.k;while(L.get(k).next!==undefined){perm.push(...L.get(k).w);k=L.get(k).next}
+  return{orient:relabel(best.o,map),permute:relabel(perm,map)}}
+
+const homeOf=p=>p[0];
+function solveFrom(state,D,limit=1e9){
+  let pos=new Uint8Array(NS);state.forEach((o,s)=>pos[o]=s);
+  const U=OPP[D],low=FE[D],stages=[],fixed=new Set();let total=0;
+  const run=ms=>{for(let s=0;s<NS;s++)for(const m of ms)pos[s]=MOVE[m][pos[s]]};
+  const usable=(from,to)=>{const o=[];for(let i=from;i<to;i++){const m=WMAP[i];let ok=1;for(const s of fixed)if(m[s]!==s){ok=0;break}if(ok)o.push(i)}return o};
+  const has=(p,f)=>p.some(s=>faceOf(s)===f);
+  const place=(groups,id)=>{const out=[];
+    while(groups.length){
+      const w=usable(0,SHORT);let b=null;
+      for(const g of groups){const r=insert(g.map(p=>pos[homeOf(p)]),g.map(homeOf),w,b?b.r.cost-1:16);if(r)b={r,g}}
+      if(!b){const w5=w.concat(usable(SHORT,WORDS.length));
+        for(const g of groups){const r=insert(g.map(p=>pos[homeOf(p)]),g.map(homeOf),w5,b?b.r.cost-1:40);if(r)b={r,g}}}
+      if(!b)return false;
+      run(b.r.moves);out.push(...b.r.moves);b.g.forEach(p=>fixed.add(homeOf(p)));
+      groups=groups.map(g=>g.filter(p=>!fixed.has(homeOf(p)))).filter(g=>g.length);
+      const keep=groups;groups=keep}
+    stages.push({id,moves:tidy(out)});total+=out.length;return true};
+  if(!place(EDGES.filter(p=>has(p,D)).map(p=>[p]),'star'))return null;
+  const mate=(cs,es)=>cs.flatMap(c=>es.filter(e=>e.every(s=>has(c,faceOf(s)))).map(e=>[c,e]));
+  if(!place(mate(CORNERS.filter(p=>has(p,D)),EDGES.filter(e=>!has(e,D)&&e.every(s=>low.includes(faceOf(s))))),'first'))return null;
+  if(total>limit)return null;
+  const rest=p=>!has(p,U)&&!fixed.has(homeOf(p));
+  const lowE=EDGES.filter(e=>rest(e)&&e.some(s=>low.includes(faceOf(s)))),lowC=CORNERS.filter(rest);
+  // walk round the lower ring first so the upper faces stay free to turn
+  if(!place(mate(CORNERS.filter(c=>rest(c)&&c.filter(s=>low.includes(faceOf(s))).length===2),lowE),'middle'))return null;
+  if(!place(lowE.filter(rest).map(e=>[e]).concat(mate(CORNERS.filter(rest),EDGES.filter(rest))),'middle'))return null;
+  if(!place([...EDGES,...CORNERS].filter(rest).map(e=>[e]),'middle'))return null;
+  if(total>limit)return null;
+  const ll=lastLayer(pos,U);if(!ll)return null;
+  run(ll.orient);run(ll.permute);
+  if(!pos.every((x,i)=>x===i))return null;
+  const merged=[];for(const s of[...stages,{id:'flip',moves:ll.orient},{id:'finish',moves:ll.permute}]){
+    const l=merged.at(-1);if(l&&l.id===s.id)l.moves=tidy([...l.moves,...s.moves]);else merged.push({...s,moves:tidy(s.moves)})}
+  // a turn that continues across a stage border is merged into the earlier stage
+  for(let i=1;i<merged.length;i++){const a=merged[i-1].moves,b=merged[i].moves;
+    if(a.length&&b.length&&a.at(-1)>>2===b[0]>>2){const t=tidy([a.pop(),b.shift()]);a.push(...t)}}
+  const st=merged.filter(s=>s.moves.length);
+  return{D,U,stages:st,n:st.reduce((a,s)=>a+s.moves.length,0)}}
+
+</script>
+<script>
+{
+const $=i=>document.getElementById(i),wait=(t=0)=>new Promise(r=>setTimeout(r,t)),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+let step=1,shots=[],sel=-1,joined={faces:new Set(),loose:[],obs:[]};
+let names=PALETTE.map((_,i)=>i),col=null,doubt=new Set(),pick=-1,hist=[],bad=new Set(),state=null;
+let sol=null,moves=[],at=0,anim=null,playing=false,cur=null;       // cur: sticker state shown on the model
+const hex=c=>c<0?'#3b3942':PALETTE[names[c]][1],nm=c=>PALETTE[names[c]][0],cap=s=>s[0].toUpperCase()+s.slice(1);
+
+/* ---------- 3D view ---------- */
+const cv=$('cv'),cx=cv.getContext('2d');let W=0,H=0,dpr=1;
+let view=qn(qmul(qax([1,0,0],.5),qax([0,1,0],.35))),aim=null,dirty=true;
+const ro=new ResizeObserver(()=>{dpr=Math.min(2,devicePixelRatio||1);W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;dirty=true});ro.observe(cv);
+const LAYER=N.map((_,f)=>SOLVED.map(s=>s===f*11||MOVE[f*4][s]!==s));
+const CUTH=dot(N[0],cornerPt(FE[0][0],FE[FE[0][0]].indexOf(0),CUT*.9,CUT));
+const DISC=N.map((n,f)=>{const a=unit(add(FV[f][0],mul(n,-1))),b=cross(n,a);return Array.from({length:30},(_,i)=>{const t=i/30*2*Math.PI;return add(n,add(mul(a,.2*SIDE*Math.cos(t)),mul(b,.2*SIDE*Math.sin(t))))})});
+function clip(poly,n,h,sg){const o=[],cut=[];
+  poly.forEach((a,i)=>{const b=poly[(i+1)%poly.length],x=(dot(n,a)-h)*sg,y=(dot(n,b)-h)*sg;if(x>=0)o.push(a);if(x*y<0){const p=lerp3(a,b,x/(x-y));o.push(p);cut.push(p)}});return[o,cut]}
+const modelPose=()=>({q:view,x:W/2,y:H/2+(W<460?-4:10),s:Math.min(W,H)*(H<380?.31:.315),d:6.5});
+const shade=(h,k)=>{const c=hexRgb(h);return`rgb(${c.map(x=>Math.min(255,x*k)|0)})`};
+function path(p,r){                           // rounded polygon
+  cx.beginPath();const n=p.length;for(let i=0;i<n;i++){const a=p[(i+n-1)%n],b=p[i],c=p[(i+1)%n],k=r?r[i]:0;
+    const u=[b[0]+(a[0]-b[0])*k,b[1]+(a[1]-b[1])*k],v=[b[0]+(c[0]-b[0])*k,b[1]+(c[1]-b[1])*k];
+    i?cx.lineTo(...u):cx.moveTo(...u);cx.quadraticCurveTo(...b,...v)}cx.closePath()}
+function drawModel(paint,mark){
+  const P=modelPose(),eye=qrot([view[0],-view[1],-view[2],-view[3]],[0,0,P.d]);
+  cx.fillStyle='#e0a500';cx.beginPath();cx.ellipse(P.x,P.y+P.s*1.36,P.s*1.05,P.s*.15,0,0,7);cx.fill();
+  const t=anim,f=t?t.m>>2:-1,ang=t?-t.k*amount(t.m)*2*Math.PI/5:0;
+  const part=(inLayer)=>{const rot=p=>inLayer?rotAbout(p,N[f],ang):p,face=(n,p)=>dot(n,add(eye,mul(p,-1)))>0;
+    const cuts=[];
+    const plate=(poly,n0)=>{const p=poly.map(rot),n=rot(n0);if(p.length<3||!face(n,p[0]))return;
+      const z=qrot(view,n);path(p.map(q=>project(P,q)));cx.fillStyle=`rgb(${[26,25,30].map(x=>x+Math.max(0,z[1]*14-z[0]*8)|0)})`;cx.fill();cx.strokeStyle='#4b4854';cx.lineWidth=1.2;cx.stroke()};
+    for(let g=0;g<12;g++){let poly=FV[g];if(f>=0){const[o,c]=clip(poly,N[f],CUTH,inLayer?1:-1);poly=o;cuts.push(...c)}plate(poly,N[g])}
+    if(f>=0&&cuts.length){const m=mul(cuts.reduce(add),1/cuts.length),a=unit(add(cuts[0],mul(m,-1))),b=cross(N[f],a);
+      cuts.sort((p,q)=>Math.atan2(dot(add(p,mul(m,-1)),b),dot(add(p,mul(m,-1)),a))-Math.atan2(dot(add(q,mul(m,-1)),b),dot(add(q,mul(m,-1)),a)));plate(cuts,mul(N[f],inLayer?-1:1))}
+    for(let s=0;s<NS;s++){if(f>=0&&LAYER[f][s]!==inLayer)continue;const n=rot(N[faceOf(s)]);
+      const i=s%11,poly=(i?POLY[s]:DISC[faceOf(s)]).map(rot);if(!face(n,poly[0]))continue;
+      const z=qrot(view,n),L=.93+.09*(z[1]*.7-z[0]*.35+z[2]*.35);
+      path(poly.map(p=>project(P,p)),i?(i<6?[.1,.1,.34,.1]:[.3,.3,.3,.3]):null);cx.fillStyle=shade(paint(s),L);cx.fill();
+      const m=mark&&mark(s);if(m){cx.strokeStyle=m;cx.lineWidth=4;cx.stroke()}}};
+  if(f<0)part(false);else{const near=dot(N[f],eye)>CUTH;part(!near);part(near)}
+  return P}
+function arrow(P,m){                          // which way the side turns, drawn on the side itself
+  const f=m>>2,sg=-Math.sign(amount(m)),n=N[f],a=unit(add(qrot([view[0],-view[1],-view[2],-view[3]],[0,1,0]),[0,0,0])),e=unit(add(a,mul(n,-dot(a,n)))),b=cross(n,e);
+  const span=Math.abs(amount(m))*2*Math.PI/5,at=(r,t)=>project(P,add(mul(n,1.04),add(mul(e,r*Math.cos(t)),mul(b,r*Math.sin(t)))));
+  const p=[],R=.47,w=.05,s0=-sg*span/2,s1=sg*span/2;for(let i=0;i<=20;i++)p.push(at(R+w,s0+(s1-s0)*i/20));p.push(at(R+w*2.8,s1),at(R,s1+sg*.42),at(R-w*2.8,s1));for(let i=20;i>=0;i--)p.push(at(R-w,s0+(s1-s0)*i/20));
+  path(p);cx.lineJoin='round';cx.lineWidth=7;cx.strokeStyle='#17161a';cx.stroke();cx.fillStyle='#fff';cx.fill()}
+
+/* ---------- photo view ---------- */
+const VERT=[];for(let f=0;f<12;f++)for(const v of FV[f])if(!VERT.some(u=>Math.hypot(u[0]-v[0],u[1]-v[1],u[2]-v[2])<1e-6))VERT.push(v);
+const photoFit=S=>{const top=W<460?40:64,k=Math.min(W/S.img.w,(H-top)/S.img.h);return{k,x:(W-S.img.w*k)/2,y:top+(H-top-S.img.h*k)/2}};
+const dots=S=>VERT.map((v,i)=>({v,i})).filter(({v})=>N.some((n,f)=>dot(n,v)>.99&&facing(S.P,f)>.12));
+function drawPhoto(S){
+  const t=photoFit(S);cx.drawImage(S.canvas,t.x,t.y,S.img.w*t.k,S.img.h*t.k);
+  const pt=p=>{const z=project(S.P,p);return[t.x+z[0]*t.k,t.y+z[1]*t.k]};
+  for(const[c,w]of[['#17161a',5],['#fff',2]]){cx.strokeStyle=c;cx.lineWidth=w;for(let f=0;f<12;f++)if(facing(S.P,f)>.03){path(FV[f].map(pt));cx.stroke()}}
+  for(const{v,i}of dots(S)){const p=pt(v);cx.beginPath();cx.arc(...p,S.pins.has(i)?9:7,0,7);cx.fillStyle=S.pins.has(i)?'#3a1fb8':'#fff';cx.fill();cx.lineWidth=2.5;cx.strokeStyle=S.pins.has(i)?'#fff':'#17161a';cx.stroke()}}
+
+function frame(now){
+  requestAnimationFrame(frame);
+  if(aim){const d=view.reduce((a,x,i)=>a+x*aim[i],0),g=aim.map(x=>d<0?-x:x);view=qn(view.map((x,i)=>x+(g[i]-x)*(calm?1:.16)));if(Math.abs(d)>.99999)aim=null;dirty=true}
+  if(anim){anim.k=clamp((now-anim.t0)/anim.ms,0,1);dirty=true;if(anim.k>=1){const a=anim;anim=null;a.done()}}
+  if(!dirty||!W)return;dirty=false;
+  cx.setTransform(dpr,0,0,dpr,0,0);cx.clearRect(0,0,W,H);
+  if(step===1&&sel>=0&&shots[sel]?.P){drawPhoto(shots[sel]);return}
+  if(step===2){drawModel(s=>hex(col[s]),s=>s===pick?'#fff':bad.has(s)?'#ff2a1f':null);
+    const P=modelPose();for(const s of doubt)if(facing(P,faceOf(s))>.05){const p=project(P,CEN[s]);cx.beginPath();cx.arc(...p,5,0,7);cx.fillStyle='#fff';cx.fill();cx.lineWidth=2.5;cx.strokeStyle='#17161a';cx.stroke()}return}
+  if(step===3&&cur){const P=drawModel(s=>hex(faceOf(cur[s])));const m=anim?null:moves[at];if(m!==undefined&&m!==null&&facing(P,m>>2)>.1)arrow(P,m);return}
+  const raw=joined.obs.length?bestRaw():null;drawModel(s=>raw?raw[s]||'#3b3942':hex(faceOf(DEMO[s])))}
+let rawFor=null,rawMap=null;
+function bestRaw(){if(rawFor===joined)return rawMap;rawFor=joined;const w=[];rawMap=[];for(const o of joined.obs)if(!(w[o.s]>=o.w)){w[o.s]=o.w;rawMap[o.s]='#'+o.rgb.map(x=>clamp(x|0,0,255).toString(16).padStart(2,'0')).join('')}return rawMap}
+const scramble=()=>{let s=SOLVED;for(let i=0;i<70;i++)s=applyMove(s,Math.random()*48|0);return s};
+const DEMO=scramble();
+
+/* ---------- pointer ---------- */
+let drag=null;
+cv.addEventListener('pointerdown',e=>{const x=e.offsetX,y=e.offsetY,S=step===1&&shots[sel];cv.setPointerCapture(e.pointerId);
+  if(S&&S.P&&!S.busy){const t=photoFit(S),ip=[(x-t.x)/t.k,(y-t.y)/t.k];let b=null,d=26/t.k;for(const o of dots(S)){const z=project(S.P,o.v),h=Math.hypot(z[0]-ip[0],z[1]-ip[1]);if(h<d){d=h;b=o.i}}
+    drag={S,dot:b,ip,P0:S.P,k:t.k,t};return}
+  drag={x,y,x0:x,y0:y};aim=null});
+cv.addEventListener('pointermove',e=>{if(!drag)return;const x=e.offsetX,y=e.offsetY;
+  if(drag.S){const{S,t}=drag,ip=[(x-t.x)/t.k,(y-t.y)/t.k];
+    if(drag.dot===null)S.P={...drag.P0,x:drag.P0.x+ip[0]-drag.ip[0],y:drag.P0.y+ip[1]-drag.ip[1]};
+    else{S.pins.set(drag.dot,ip);S.P=fitPins(S.P,[...S.pins].map(([i,to])=>({p:VERT[i],to})),12)}
+    drag.moved=true;dirty=true;return}
+  view=qn(qmul(qmul(qax([0,1,0],(x-drag.x)*.009),qax([1,0,0],(y-drag.y)*.009)),view));drag.x=x;drag.y=y;dirty=true});
+const drop=e=>{const d=drag;drag=null;if(!d)return;
+  if(d.S){if(d.moved){if(d.dot===null)d.S.pins.clear();
+      let P=scaled(d.S.P,1/d.S.im_k),r=explain(P,d.S.B),v0=r.v;for(let i=0;i<8&&r.pairs.length>=10;i++){const Q=fitPins(P,r.pairs,4),z=explain(Q,d.S.B);if(z.v<=r.v+.001)break;P=Q;r=z}
+      if(r.v>v0+.02&&r.v>.5){d.S.P=scaled(P,d.S.im_k);d.S.pins.clear()}d.S.v=Math.max(r.v,.5);d.S.byHand=true;readShot(d.S);rejoin()}return}
+  if(step===2&&e.type==='pointerup'&&Math.hypot(e.offsetX-d.x0,e.offsetY-d.y0)<6){const P=modelPose();let b=-1,m=1e9;
+    for(let s=0;s<NS;s++)if(facing(P,faceOf(s))>.05){const z=project(P,CEN[s]),h=Math.hypot(z[0]-e.offsetX,z[1]-e.offsetY);if(h<m){m=h;b=s}}if(m<P.s*.3)choose(b)}};
+cv.addEventListener('pointerup',drop);cv.addEventListener('pointercancel',drop);
+
+/* ---------- views of the model ---------- */
+const upright=f=>{const n=N[f],a=cross(n,[0,1,0]),l=Math.hypot(...a);return l<1e-6?(n[1]>0?[1,0,0,0]:[0,1,0,0]):qax(mul(a,1/l),Math.acos(clamp(n[1],-1,1)))};
+function lookAt(f,top){const b=upright(top),n=qrot(b,N[f]);let yaw=-Math.atan2(n[0],n[2]),pitch=.42;
+  if(Math.abs(n[1])>.95){pitch=n[1]>0?.95:-.95;yaw=lastYaw(b)}else{yaw-=.3;pitch=n[1]>0?.55:.22}
+  return qn(qmul(qax([1,0,0],pitch),qmul(qax([0,1,0],yaw),b)))}
+const lastYaw=b=>{const v=qmul(aim||view,[b[0],-b[1],-b[2],-b[3]]);return 2*Math.atan2(v[2],v[0])};
+
+/* ---------- steps ---------- */
+function go(n){step=n;stop();for(const i of[1,2,3]){$('s'+i).hidden=i!==n;$('t'+i)[i===n?'setAttribute':'removeAttribute']('aria-current','step')}
+  $('t2').disabled=!col;$('t3').disabled=!sol;hint();dirty=true;if(n===2)drawCheck();if(n===3)drawSolve(true);save()}
+function hint(t){const h=$('hint');h.className=t||step===1&&shots[sel]?.P?'on':'';h.textContent=t||(step===1&&shots[sel]?.P?'If the outline is off, drag its dots onto the puzzle’s corners.':step===1?(joined.obs.length?'What the photos have shown so far. Drag to spin.':''):step===2?'Drag to spin. Tap a sticker to change it.':sol?cap(nm(sol.U))+' side on top, '+nm(sol.D)+' underneath.':'')}
+for(const i of[1,2,3])$('t'+i).onclick=()=>go(i);
+
+/* ---------- 1. photos ---------- */
+$('file').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
+for(const t of['dragover','dragleave','drop'])$('panel').addEventListener(t,e=>{e.preventDefault();$('drop').classList.toggle('over',t==='dragover');if(t==='drop'&&step===1)addFiles([...e.dataTransfer.files])});
+let queue=Promise.resolve();
+function addFiles(fs){for(const f of fs){const S={name:f.name,url:URL.createObjectURL(f),busy:true,pins:new Map(),obs:[],P:null,note:'Waiting'};shots.push(S);queue=queue.then(()=>load(S,f))}drawShots()}
+async function load(S,file){
+  if(!shots.includes(S))return;
+  try{const im=new Image();im.src=S.url;await im.decode();
+    const k=Math.min(1,1300/Math.max(im.naturalWidth,im.naturalHeight)),c=S.canvas=el('canvas',{width:Math.round(im.naturalWidth*k),height:Math.round(im.naturalHeight*k)}),g=c.getContext('2d',{willReadFrequently:true});
+    g.drawImage(im,0,0,c.width,c.height);S.img=g.getImageData(0,0,c.width,c.height);S.img={w:c.width,h:c.height,data:S.img.data}
+  }catch(e){S.busy=false;S.fail=true;S.note='Can’t open this file. Try a JPEG or PNG.';drawShots();return}
+  sel=shots.indexOf(S);S.note='Looking for the puzzle';drawShots();
+  const r=await detect(S.img,async p=>{hint('Looking for the puzzle: '+Math.round(p*100)+'%');await wait()});
+  S.busy=false;S.B=r.B;S.im=shrink(S.img,Math.round(Math.min(1,520/Math.min(S.img.w,S.img.h))*S.img.w));S.im_k=S.img.w/S.im.w;S.v=r.v;
+  S.P=r.P&&r.v>.5?r.P:{q:qn(qmul(qax([1,0,0],.3),qax([0,1,0],.2))),x:S.img.w/2,y:S.img.h/2,s:Math.min(S.img.w,S.img.h)*.3,d:7};
+  readShot(S);rejoin();hint()}
+function readShot(S){S.obs=S.v>=.5||S.byHand?readStickers(S.img,S.P,S.im,S.B):[]}
+function rejoin(){
+  const use=shots.filter(s=>s.obs.length);joined=joinPhotos(use);
+  for(const S of shots){if(S.busy||S.fail)continue;const i=use.indexOf(S);S.loose=i>=0&&joined.loose.includes(i);
+    const n=N.filter((_,f)=>S.P&&facing(S.P,f)>.24).length;
+    S.note=i<0?'Not found. Drag the dots onto its corners.':S.loose?'Doesn’t match up with the others yet':n+' sides read'}
+  drawShots();dirty=true}
+function drawShots(){
+  $('shots').replaceChildren(...shots.map((S,i)=>el('div',{className:'shot'+(i===sel?' sel':'')+(S.fail||!S.busy&&(!S.obs.length||S.loose)?' bad':'')},
+    el('button',{onclick:()=>{sel=sel===i?-1:i;drawShots();hint();dirty=true}},el('img',{src:S.url,alt:'Photo '+(i+1)}),el('span',{textContent:S.note})),
+    el('button',{className:'x',textContent:'×',ariaLabel:'Remove photo '+(i+1),onclick:()=>{URL.revokeObjectURL(S.url);shots.splice(i,1);sel=-1;rejoin();hint()}}))));
+  const n=joined.faces.size;$('sides').replaceChildren(...N.map((_,i)=>el('i',{className:i<n?'on':''})));
+  $('seen').textContent=n===12?'All 12 sides seen.':n?`${n} of 12 sides seen. Next, show a part that’s missing, keeping a couple of known sides in view.`:'0 of 12 sides seen.';
+  $('read').disabled=n<12||shots.some(s=>s.busy)}
+$('read').onclick=()=>{const d=decode(joined.obs);col=d.col;doubt=d.doubt;names=nameColours(d.rgb);hist=[];pick=-1;sol=null;go(2);if(doubt.size)$('nextq').click()};
+$('hand').onclick=()=>{if(!(col&&col.some(c=>c<0))){col=SOLVED.map(s=>s%11?-1:faceOf(s))}doubt=new Set();hist=[];sol=null;go(2);choose(col.findIndex((c,s)=>c<0))};
+$('demo').onclick=()=>{names=PALETTE.map((_,i)=>i);col=scramble().map(faceOf);doubt=new Set();hist=[];pick=-1;go(2);$('solve').click()};
+
+/* ---------- 2. colours ---------- */
+const NETP=(()=>{                             // two flowers of six sides, flat
+  const out=[],R=9.3,pt=(c,r,a)=>[c[0]+r*Math.cos(a),c[1]-r*Math.sin(a)];
+  const lay=(f,C,a0)=>{                       // a0: angle of vertex 0
+    const e1=unit(add(FV[f][0],mul(N[f],-1))),e2=cross(N[f],e1),k=R/Math.hypot(...add(FV[f][0],mul(N[f],-1)));
+    const m=p=>{const d=add(p,mul(N[f],-1)),x=dot(d,e1)*k,y=dot(d,e2)*k,c=Math.cos(a0),s=Math.sin(a0);return[C[0]+x*c-y*s,C[1]-(x*s+y*c)]};
+    for(let i=0;i<11;i++)out[f*11+i]=(i?POLY[f*11+i]:DISC[f]).map(m);return m};
+  const ap=R*Math.cos(Math.PI/5);
+  for(const[f,C,a0]of[[0,[25,25.5],Math.PI/2],[11,[75,24.5],-Math.PI/2]]){lay(f,C,a0);
+    FE[f].forEach((g,k)=>{const a=a0+(k+.5)*2*Math.PI/5,j=FE[g].indexOf(f);lay(g,pt(C,ap*2+.5,a),a+Math.PI-(j+.5)*2*Math.PI/5)})}
+  return out})();
+function drawCheck(){
+  const r=readState(col);state=r.state;bad=new Set();for(const b of r.bad)if(b.why!=='blank')b.slots.forEach(s=>bad.add(s));
+  const blank=col.filter(c=>c<0).length,v=$('verdict');let t,c='bad';
+  if(blank){t=`${blank} stickers still blank.`;c='';if(bad.size)t+=' Pieces outlined in red can’t exist on this puzzle.'}
+  else if(bad.size)t='Pieces outlined in red can’t exist, or appear twice. Fix a sticker on each.';
+  else if(r.issue)t={twist:'One corner looks twisted. Check for two swapped colours on a corner. If the colours are right, a corner has been twisted in its socket and needs twisting back by hand.',flip:'One edge looks flipped. Check for two swapped colours on an edge.',swap:'Two pieces look swapped. Check the pieces with similar colours.'}[r.issue];
+  else if(doubt.size>7)t=`${doubt.size} stickers were hard to read, so others may be wrong too. Go back and add another photo or two in more even light, then work out the colours again.`;
+  else if(doubt.size){t=`Every piece fits. ${doubt.size} sticker${doubt.size>1?'s were':' was'} hard to read, marked with a dot, so compare ${doubt.size>1?'those':'it'} with your puzzle.`;c='ok'}
+  else{t='Every piece fits. Compare it with your puzzle, then solve.';c='ok'}
+  v.textContent=t;v.className=c;$('solve').disabled=!!(r.bad.length||r.issue);$('undo').disabled=!hist.length;
+  $('nextq').hidden=!(doubt.size||bad.size||blank);
+  $('picked').textContent=pick<0?'Tap a sticker, here or on the model, then pick its colour.':pick%11?`This ${pick%11<6?'corner':'edge'} sticker on the ${nm(faceOf(pick))} side is ${col[pick]<0?'blank':nm(col[pick])}. Change it to:`:`This side’s centre is ${nm(faceOf(pick))}. Picking another colour swaps the two sides’ names:`;
+  $('pal').replaceChildren(...N.map((_,f)=>{const i=el('i',{className:'sw'});i.style.background=hex(f);return el('button',{disabled:pick<0,onclick:()=>paint(f)},i,nm(f))}));
+  const d=p=>'M'+p.map(q=>q.map(x=>x.toFixed(2)).join()).join('L')+'Z';
+  $('net').innerHTML=NETP.map((p,s)=>`<path data-s="${s}" d="${d(p)}" fill="${hex(col[s])}" stroke="${s===pick?'#3a1fb8':bad.has(s)?'#e3170d':'#17161a'}" stroke-width="${s===pick||bad.has(s)?.9:.35}" stroke-linejoin="round"/>`).join('')
+    +[...doubt].map(s=>{const p=NETP[s],x=p.reduce((a,q)=>a+q[0],0)/p.length,y=p.reduce((a,q)=>a+q[1],0)/p.length;return`<circle cx="${x}" cy="${y}" r=".8" fill="#fff" stroke="#17161a" stroke-width=".4" pointer-events="none"/>`}).join('');
+  dirty=true;save()}
+$('net').onclick=e=>{const s=e.target.dataset.s;if(s!==undefined)choose(+s)};
+function choose(s){pick=s;if(s>=0&&facing(modelPose(),faceOf(s))<.45){aim=lookAt(faceOf(s),faceOf(s)===0||faceOf(s)===11?0:0)}drawCheck()}
+function paint(f){hist.push({col:col.slice(),names:names.slice(),doubt:new Set(doubt),pick});sol=null;$('t3').disabled=true;
+  if(pick%11===0){const a=faceOf(pick);[names[a],names[f]]=[names[f],names[a]]}
+  else{const was=col[pick];col[pick]=f;doubt.delete(pick);if(was<0){const n=[...Array(NS).keys()].map(i=>(pick+i)%NS).find(i=>col[i]<0);if(n!==undefined)return choose(n)}}
+  drawCheck()}
+$('undo').onclick=()=>{const h=hist.pop();if(h){({col,names,doubt,pick}=h);sol=null;$('t3').disabled=true;drawCheck()}};
+$('nextq').onclick=()=>{const l=[...new Set([...bad,...doubt,...col.map((c,s)=>c<0?s:-1).filter(s=>s>=0)])];if(l.length)choose(l[(l.indexOf(pick)+1)%l.length])};
+$('solve').onclick=async()=>{
+  $('solve').disabled=true;hint('Working out a solution');await wait(30);llTables();let best=null;const t0=performance.now();
+  for(let D=0;D<12;D++){hint(`Trying side ${D+1} of 12 first${best?`. Shortest so far: ${best.n} turns`:''}`);await wait();
+    const r=solveFrom(state,D,best?best.n:1e9);if(r&&(!best||r.n<best.n))best=r;if(best&&performance.now()-t0>9000)break}
+  $('solve').disabled=false;
+  if(!best){hint('No solution found. Check the colours once more.');return}
+  sol={D:best.D,U:best.U,stages:best.stages,start:state};at=0;go(3)};
+
+/* ---------- 3. solve ---------- */
+const STAGE={star:['Star','Bring the five D edges round the D centre.'],first:['First side','Drop in the D corners, each with the edge above it.'],middle:['Middle','Build upwards, two pieces at a time, until only the U side is left.'],flip:['Turn the last side U','Get every U sticker facing up.'],finish:['Last pieces','Move the last pieces into their places.']};
+const words=m=>{const a=amount(m);return[`Turn ${nm(m>>2)} ${a>0?'clockwise':'counter-clockwise'}`,Math.abs(a)===1?'One click':'Two clicks']};
+const say=t=>t.replace(/\bD\b/g,nm(sol.D)).replace(/\bU\b/g,nm(sol.U));
+function setAt(n){at=clamp(n,0,moves.length);cur=sol.start;for(let i=0;i<at;i++)cur=applyMove(cur,moves[i])}
+function drawSolve(fresh){
+  moves=sol.stages.flatMap(s=>s.moves);
+  if(fresh){anim=null;setAt(at);let i=0;
+    $('sum').textContent=`Solved in ${moves.length} turns`;
+    $('seek').max=moves.length;
+    $('list').replaceChildren(...sol.stages.map(s=>el('div',{className:'stg'},el('h3',{textContent:say(STAGE[s.id][0])}),el('p',{textContent:say(STAGE[s.id][1])}),
+      el('div',{className:'mv'},...s.moves.map(m=>{const k=i++,w=el('i',{className:'sw'}),a=amount(m);w.style.background=hex(m>>2);
+        return el('button',{ariaLabel:`Turn ${k+1}: ${words(m).join(', ')}`,onclick:()=>{stop();anim=null;setAt(k);drawSolve()}},w,(a>0?'↻':'↺')+(Math.abs(a)>1?'2':''))})))))}
+  const m=moves[at],n=$('now');$('seek').value=at;
+  if(m===undefined){n.children[0].style.background=hex(sol.U);aim=lookAt(FE[sol.U][0],sol.U);n.children[1].textContent='Solved!';n.children[2].textContent=`All ${moves.length} turns done`}
+  else{const w=words(m);n.children[0].style.background=hex(m>>2);n.children[1].textContent=w[0];n.children[2].textContent=`${w[1]}. Turn ${at+1} of ${moves.length}`;
+    const v=modelPose();if(facing({...v,q:aim||view},m>>2)<.5)aim=lookAt(m>>2,sol.U);else if(fresh)aim=lookAt(m>>2,sol.U)}
+  let c=null;$('list').querySelectorAll('.mv button').forEach((b,i)=>{b.className=i<at?'done':i===at?'cur':'';if(i===at)c=b});
+  $('prev').disabled=!at;$('next').disabled=$('play').disabled=m===undefined;$('play').textContent=playing?'Pause':'Play';hint();dirty=true;save()}
+function turn(m,back,then){anim={m,k:0,t0:performance.now()+(calm?0:playing?260:0),ms:calm?1:Math.abs(amount(m))*170+230,done:()=>{setAt(back?at-1:at+1);drawSolve();then&&then()}};dirty=true}
+const finishNow=()=>{if(anim){const a=anim;anim=null;a.done()}};
+$('next').onclick=()=>{stop();finishNow();if(at<moves.length)turn(moves[at])};
+$('prev').onclick=()=>{stop();finishNow();if(at){const m=moves[at-1];if(facing({...modelPose(),q:aim||view},m>>2)<.5)aim=lookAt(m>>2,sol.U);turn(inv(m),true)}};
+function stop(){playing=false;$('play').textContent='Play'}
+$('play').onclick=()=>{if(playing){stop();return}playing=true;$('play').textContent='Pause';const loop=()=>{if(playing&&at<moves.length)setTimeout(()=>playing&&!anim&&turn(moves[at],false,loop),calm?900:320);else stop()};finishNow();loop()};
+$('seek').oninput=e=>{stop();anim=null;setAt(+e.target.value);drawSolve()};
+$('lost').onclick=()=>{shots.forEach(s=>URL.revokeObjectURL(s.url));shots=[];sel=-1;rejoin();go(1);hint('Take fresh photos and it will solve from where you are now.')};
+addEventListener('keydown',e=>{if(step!==3||/INPUT/.test(e.target.tagName))return;if(e.key==='ArrowRight')$('next').click();else if(e.key==='ArrowLeft')$('prev').click()});
+
+/* ---------- remember progress in this browser ---------- */
+function save(){try{localStorage.setItem('megaminx1',JSON.stringify({col,names,doubt:[...doubt],sol,at,step}))}catch(e){}}
+drawShots();
+try{const z=JSON.parse(localStorage.getItem('megaminx1'));if(z&&z.col){col=z.col;names=z.names;doubt=new Set(z.doubt);sol=z.sol;at=z.at||0;go(sol?z.step:Math.min(2,z.step))}else go(1)}catch(e){go(1)}
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
